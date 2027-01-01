@@ -128,10 +128,12 @@ fn handle(
 #[test]
 fn only_the_selected_chatgpt_provider_can_log_in_to_a_bound_child() {
 	let (mut binding, _) = binding("synthetic-oauth", PROVIDER, false);
+
 	assert!(binding.accepts_chatgpt_provider(PROVIDER));
 	assert!(!binding.accepts_chatgpt_provider("another-workspace"));
 
 	binding.personal_access_token = Some(Zeroizing::new("synthetic-pat".into()));
+
 	assert!(!binding.accepts_chatgpt_provider(PROVIDER));
 }
 

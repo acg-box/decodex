@@ -3,7 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
-use crate::{AgentActivityDto, AgentTurnUsageDto, EntityId, WeatherForecast, WireText};
+use crate::{
+	AgentActivityDto, AgentAnswerPair, AgentLiveMessageDto, AgentTurnUsageDto, EntityId,
+	WeatherForecast, WireText,
+};
+use decodex_core::work::WorkTurnLink;
 
 /// Maximum occurrences returned in one scheduled follow-up detail page.
 pub const MAX_SCHEDULED_FOLLOWUP_OCCURRENCES: usize = 12;
@@ -117,7 +121,7 @@ pub enum AgentTimelineContent {
 	Item {
 		/// Complete user replies with presentation-safe question and answer text.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
-		answers: Vec<crate::AgentAnswerPair>,
+		answers: Vec<AgentAnswerPair>,
 		/// Structured native collaboration evidence; absent for ordinary items.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		collaboration: Option<AgentCollaborationDto>,
@@ -201,11 +205,11 @@ pub enum AgentTimelineContent {
 		usage: Option<AgentTurnUsageDto>,
 		/// Local Work receipts attached to this exact native turn.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
-		work_links: Vec<decodex_core::work::WorkTurnLink>,
+		work_links: Vec<WorkTurnLink>,
 		/// Display-only fragments for a failed turn. A native item with the same ID takes
 		/// precedence.
 		#[serde(default, skip_serializing_if = "Vec::is_empty")]
-		unfinished: Vec<crate::AgentLiveMessageDto>,
+		unfinished: Vec<AgentLiveMessageDto>,
 		/// Local observations, absent for unobserved or recovered turns.
 		#[serde(default, skip_serializing_if = "Option::is_none")]
 		timing: Option<AgentTurnTimingDto>,
@@ -371,7 +375,6 @@ pub struct AgentTimelinePage {
 	/// Voice session active immediately before the first entry, if any.
 	pub active_realtime_session_at_page_start: Option<String>,
 }
-
 impl AgentTimelinePage {
 	/// Identify the source of turn-level metadata on a page that can span Assistant contexts.
 	/// The wire keys contain only a turn ID. Ignore missing or ambiguous owners on a joined page.
@@ -379,6 +382,7 @@ impl AgentTimelinePage {
 		if self.source_threads.is_empty() {
 			return Some(&self.thread_id);
 		}
+
 		let mut matches = self.entries.iter().filter_map(|entry| match &entry.content {
 			AgentTimelineContent::Item { turn_id, .. }
 			| AgentTimelineContent::TurnBoundary { turn_id, .. }
@@ -387,6 +391,7 @@ impl AgentTimelinePage {
 			_ => None,
 		});
 		let source = matches.next()?;
+
 		matches.all(|other| other == source).then_some(source)
 	}
 
@@ -402,6 +407,7 @@ impl AgentTimelinePage {
 		};
 		let (bound, source, token): (String, String, Option<String>) =
 			serde_json::from_str(encoded).ok()?;
+
 		(bound == root).then_some((source, token))
 	}
 }
@@ -586,12 +592,17 @@ mod tests {
 	fn assistant_cursor_keeps_the_original_token_and_rejects_the_wrong_root() {
 		let token = r#"opaque:☺["1",null]"#;
 		let from = AgentTimelinePage::cursor_source;
+
 		assert_eq!(from("current", Some(token)), Some(("current".into(), Some(token.into()))));
+
 		let cursor = AgentTimelinePage::assistant_cursor("fresh", "current", Some(token));
+
 		assert_eq!(from("fresh", Some(&cursor)), Some(("current".into(), Some(token.into()))));
 		assert_eq!(from("current", Some(&cursor)), None);
 		assert_eq!(from("fresh", Some("assistant:broken")), None);
+
 		let boundary = AgentTimelinePage::assistant_cursor("fresh", "current", None);
+
 		assert_eq!(from("fresh", Some(&boundary)), Some(("current".into(), None)));
 	}
 

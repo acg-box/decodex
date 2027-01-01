@@ -160,7 +160,7 @@ mod tests {
 
 	use unicode_segmentation::UnicodeSegmentation;
 
-	use super::{Instant, TextReveal};
+	use crate::timeline::pacing::{Instant, TextReveal};
 	#[test]
 	fn output_bridges_irregular_arrivals_and_adapts_to_a_faster_stream() {
 		for frame_ms in [6, 16] {

@@ -83,14 +83,26 @@ mod platform {
 	}
 }
 
-use nsh_core::prelude::run_on_main_thread;
 #[cfg(not(test))] use std::cell::RefCell;
-use std::path::PathBuf;
+use std::{env, path::PathBuf};
+
+use nsh_core::prelude;
 
 pub(super) fn bundled_library() -> Option<PathBuf> {
-	let executable = std::env::current_exe().ok()?;
+	let executable = env::current_exe().ok()?;
 	let macos = executable.parent().filter(|dir| dir.ends_with("Contents/MacOS"))?;
+
 	Some(macos.parent()?.join("Frameworks/libDecodexMenuBar.dylib"))
+}
+
+pub(super) fn start() {
+	if !super::isolated() && bundled_library().is_some() {
+		drop(prelude::run_on_main_thread(|| updater(false)));
+	}
+}
+
+pub(super) async fn check() -> Result<(), String> {
+	prelude::run_on_main_thread(|| updater(true)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(not(test))]
@@ -98,6 +110,7 @@ fn updater(check: bool) -> Result<(), String> {
 	thread_local! {
 		static UPDATER: RefCell<Option<platform::Bridge>> = const { RefCell::new(None) };
 	}
+
 	UPDATER.with_borrow_mut(|slot| {
 		if slot.is_none() {
 			*slot = Some(platform::Bridge::load()?);
@@ -105,6 +118,7 @@ fn updater(check: bool) -> Result<(), String> {
 		if check {
 			slot.as_mut().ok_or("The updater is unavailable.")?.check()?;
 		}
+
 		Ok(())
 	})
 }
@@ -112,14 +126,4 @@ fn updater(check: bool) -> Result<(), String> {
 #[cfg(test)]
 fn updater(_: bool) -> Result<(), String> {
 	Err("This build cannot check for updates.".into())
-}
-
-pub(super) fn start() {
-	if !super::isolated() && bundled_library().is_some() {
-		drop(run_on_main_thread(|| updater(false)));
-	}
-}
-
-pub(super) async fn check() -> Result<(), String> {
-	run_on_main_thread(|| updater(true)).await.map_err(|e| e.to_string())?
 }

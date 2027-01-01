@@ -2,33 +2,28 @@
 //! in device pixels so a moving piece keeps exactly the same silhouette.
 mod motion;
 mod portrait;
-pub(crate) use motion::State;
-pub(crate) use portrait::graph_portrait;
 
-use crate::settings::{
-	self,
-	colors::{self as color_themes, Palette},
-};
-use nsh_core::prelude::{
-	AccessibilityRole, Accessible, IntoElement, Memo, Painter, ParentElement, Signal, Styled, View,
-	canvas, computed, dynamic, effect, measure_text, next_frame, pixel_ratio, px, rgb, rgba,
-	signal, spawn, text, timer, view, when,
-};
-use serde::Deserialize;
+pub(crate) use self::{motion::State, portrait::graph_portrait};
+
 use std::{
 	collections::BTreeMap,
 	f32::consts::TAU,
+	mem,
 	sync::LazyLock,
 	time::{Duration, Instant},
 };
+
+use nsh_core::prelude::{
+	self, AccessibilityRole, Accessible, IntoElement, Memo, Painter, ParentElement, Signal, Styled,
+	View,
+};
+use serde::Deserialize;
 use unicode_segmentation::UnicodeSegmentation;
-static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-	serde_json::from_str(include_str!(concat!(
-		env!("CARGO_MANIFEST_DIR"),
-		"/../../assets/mascots/cloudlets/catalog.json"
-	)))
-	.expect("checked-in Cloudlets catalog")
-});
+
+use crate::settings::{
+	self,
+	colors::{self, Palette},
+};
 
 pub(crate) const MASCOT_FAMILIES: [&str; 12] = [
 	"mint",
@@ -45,6 +40,14 @@ pub(crate) const MASCOT_FAMILIES: [&str; 12] = [
 	"midnight",
 ];
 
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+	serde_json::from_str(include_str!(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../assets/mascots/cloudlets/catalog.json"
+	)))
+	.expect("checked-in Cloudlets catalog")
+});
+
 /// Body, face and accessory ink belong to the same character palette.
 pub(crate) struct MascotColors {
 	pub base: u32,
@@ -54,7 +57,7 @@ pub(crate) struct MascotColors {
 }
 impl MascotColors {
 	pub(crate) fn accessory(&self, authored: u32) -> u32 {
-		color_themes::mix(authored, self.base, 18)
+		colors::mix(authored, self.base, 18)
 	}
 }
 
@@ -123,65 +126,11 @@ impl ColorScheme {
 
 		MascotColors {
 			base,
-			shade: color_themes::mix(base, dark, 22),
-			light: color_themes::mix(base, light, 38),
+			shade: colors::mix(base, dark, 22),
+			light: colors::mix(base, light, 38),
 			ink,
 		}
 	}
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Catalog {
-	bodies: BTreeMap<String, Body>,
-	palettes: BTreeMap<String, BTreeMap<String, String>>,
-	expressions: BTreeMap<String, Part>,
-	accessories: BTreeMap<String, Part>,
-	props: BTreeMap<String, Part>,
-	hand_styles: BTreeMap<String, Part>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Body {
-	first_row: usize,
-	rows: Vec<[f32; 2]>,
-	shade: Vec<[f32; 4]>,
-	highlight: Vec<[f32; 4]>,
-	particles: Vec<[f32; 4]>,
-	anchors: BTreeMap<String, [f32; 2]>,
-}
-
-#[derive(Deserialize)]
-struct Part {
-	rects: Vec<(f32, f32, f32, f32, String)>,
-	anchor: Option<String>,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-struct Traits {
-	palette: String,
-	expression: String,
-	accessory: String,
-	prop: String,
-	held_right: bool,
-}
-impl Traits {
-	fn for_seed(seed: &str) -> Self {
-		Self {
-			palette: pick(seed, "palette", &CATALOG.palettes),
-			expression: pick(seed, "expression", &CATALOG.expressions),
-			accessory: pick(seed, "accessory", &CATALOG.accessories),
-			prop: pick(seed, "prop", &CATALOG.props),
-			held_right: hash(&format!("{seed}:held-side")) % 2 == 1,
-		}
-	}
-}
-
-#[derive(Clone, Copy)]
-struct Pixel {
-	rect: [f32; 4],
-	color: u32,
-	angle: f32,
 }
 
 pub(crate) struct Drawing {
@@ -368,69 +317,6 @@ impl Drawing {
 	}
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Grid {
-	unit: f32,
-	density: f32,
-}
-impl Grid {
-	fn new(edge: f32, density: f32) -> Self {
-		Self { unit: edge / 32., density }
-	}
-
-	fn snap(self, value: f32) -> f32 {
-		(value * self.density).round() / self.density
-	}
-
-	// Move an entire piece by one physical-pixel translation. Rounding after
-	// adding a subpixel pose would deform the outline as it moves.
-	fn offset(self, by: [f32; 2]) -> [f32; 2] {
-		by.map(|v| self.snap(v * self.unit))
-	}
-
-	fn rect(self, pixel: &Pixel, origin: [f32; 2], size: f32) -> [f32; 4] {
-		let [x, y, w, h] = pixel.rect;
-		let edge = |v: f32| {
-			let position = v * self.unit;
-			if pixel.angle == 0. { self.snap(position) } else { position }
-		};
-		let left = origin[0] + edge(x + w * (1. - size) / 2.);
-		let top = origin[1] + edge(y + h * (1. - size) / 2.);
-		let right = origin[0] + edge(x + w * (1. + size) / 2.);
-		let bottom = origin[1] + edge(y + h * (1. + size) / 2.);
-		[left, top, right - left, bottom - top]
-	}
-
-	fn paint(self, brush: &mut Painter, pixel: &Pixel, origin: [f32; 2], size: f32, opacity: f32) {
-		let [left, top, w, h] = self.rect(pixel, origin, size);
-		let a = alpha(opacity);
-		if a == 0 || w <= 0. || h <= 0. {
-			return;
-		}
-		let p = std::mem::take(brush).fill_color(rgba((pixel.color << 8) | a));
-		*brush = if pixel.angle == 0. {
-			p.fill_rect(px(left), px(top), px(w), px(h))
-		} else {
-			p.save()
-				.translate(px(left + w / 2.), px(top + h / 2.))
-				.rotate(pixel.angle)
-				.fill_rect(px(-w / 2.), px(-h / 2.), px(w), px(h))
-				.restore()
-		};
-	}
-}
-
-fn alpha(opacity: f32) -> u32 {
-	(opacity * 255.).round().clamp(0., 255.) as u32
-}
-
-impl Pixel {
-	fn eye(self, blink: bool) -> Self {
-		let [x, _, w, _] = self.rect;
-		if blink { Self { rect: [x, 17.3, w, 0.45], ..self } } else { self }
-	}
-}
-
 impl Drawing {
 	pub(crate) fn draw(
 		&self,
@@ -447,8 +333,10 @@ impl Drawing {
 		let [x, y] = origin.map(|v| grid.snap(v));
 		let mut paint = |pixel: &Pixel, offset: [f32; 2], size: f32, opacity: f32| {
 			let [dx, dy] = grid.offset(offset);
+
 			grid.paint(painter, pixel, [x + dx, y + dy], size, opacity * alpha);
 		};
+
 		for (index, pixel) in self.particles.iter().enumerate() {
 			let particle = state.particle(seconds, index);
 
@@ -470,18 +358,6 @@ impl Drawing {
 	}
 }
 
-fn hash(value: &str) -> u32 {
-	value.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
-}
-
-fn pick<T>(seed: &str, category: &str, choices: &BTreeMap<String, T>) -> String {
-	choices
-		.keys()
-		.max_by_key(|id| hash(&format!("{seed}:{category}:{id}")))
-		.expect("catalog choices")
-		.clone()
-}
-
 /// Each graph actor owns its clock. A snapshot can update text without resetting the pose.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Actor {
@@ -496,7 +372,7 @@ impl Actor {
 			state: State::for_status(status),
 			changed: now,
 			arrival: false,
-			phase: (hash(seed) % 5800) as f32 / 1000.,
+			phase: (hash(seed) % 5_800) as f32 / 1_000.,
 		}
 	}
 
@@ -522,7 +398,9 @@ impl Actor {
 		if reduced {
 			return (State::Idle, 0.);
 		}
+
 		let seconds = now.saturating_duration_since(self.changed).as_secs_f32();
+
 		if self.arrival && self.state == State::Working && seconds < 0.9 {
 			return (State::Hopping, seconds);
 		}
@@ -532,88 +410,9 @@ impl Actor {
 		if self.state == State::Still {
 			return (State::Still, 0.);
 		}
+
 		(if self.state == State::Done { State::Idle } else { self.state }, seconds + self.phase)
 	}
-}
-
-/// The body sits high within the sprite to leave room for the gesture. Align
-/// it with the text once, keeping the full canvas and its movement intact.
-pub(crate) fn inline_indicator(action: State, pose: State, started: Instant, edge: f32) -> View {
-	view().relative().top(px(2.)).flex_none().child(indicator(action, pose, started, edge))
-}
-
-/// Share the actor and label clock through live updates and the reply footer handoff.
-fn indicator(action: State, pose: State, started: Instant, edge: f32) -> impl IntoElement {
-	dynamic(move || {
-		let theme = ColorScheme::current();
-		let main = Drawing::activity(action, theme, false);
-		let peer =
-			(action == State::Handoff).then(|| Drawing::activity(State::Waiting, theme, true));
-		let width = edge * if peer.is_some() { 3.6 } else { 1.25 };
-		let reduced = settings::reduced_motion();
-		let elapsed = signal(started.elapsed().as_secs_f32());
-		if !reduced && pose != State::Still {
-			spawn(async move {
-				loop {
-					let now = next_frame().await;
-					let t = now.saturating_duration_since(started).as_secs_f32();
-
-					#[cfg(feature = "desktop-benchmark")]
-					crate::workspace::benchmark::refresh::Probe::Working.frame(now);
-					elapsed.set(t);
-					if pose == State::Done && t >= 2.2 {
-						break;
-					}
-				}
-			});
-		}
-		canvas(move || {
-			let mut brush = Painter::new();
-			let density = pixel_ratio().max(1.);
-			let seconds = elapsed.get();
-
-			#[cfg(feature = "desktop-benchmark")]
-			crate::workspace::benchmark::refresh::Probe::Working.updated();
-
-			let frame = |state| {
-				if reduced {
-					(State::Idle, 0.)
-				} else if state == State::Done && seconds >= 2.2 {
-					(State::Still, 0.)
-				} else {
-					(state, seconds)
-				}
-			};
-			if let Some(peer) = peer.as_ref() {
-				if !reduced {
-					let phase = (seconds / 2.4).rem_euclid(1.);
-					let opacity = (phase / 0.15).min(1.) * ((1. - phase) / 0.15).min(1.);
-					let color = theme.loading_mascot_colors(false).light;
-					brush = brush
-						.fill_color(rgba((color << 8) | (opacity * 255.).round() as u32))
-						.fill_rect(
-							px(edge * (1.17 + phase * 1.3)),
-							px(edge * 0.55),
-							px(edge / 8.),
-							px(edge / 8.),
-						);
-				}
-				peer.draw(
-					&mut brush,
-					[width - edge * 1.25, 0.],
-					edge,
-					frame(State::Waiting),
-					1.,
-					density,
-				);
-			}
-			main.draw(&mut brush, [0., 0.], edge, frame(pose), 1., density);
-			brush
-		})
-		.w(px(width))
-		.h(px(edge))
-		.flex_none()
-	})
 }
 
 /// Preserve a ready surface across refreshes. Delay feedback on a cold read so
@@ -626,18 +425,21 @@ pub(crate) struct Arrival {
 }
 impl Arrival {
 	pub(crate) fn new(workspace: bool, waiting: impl Fn() -> bool + 'static) -> Self {
-		let pending = computed(waiting);
-		let shown = signal(false);
-		effect(move || {
+		let pending = prelude::computed(waiting);
+		let shown = prelude::signal(false);
+
+		prelude::effect(move || {
 			if pending.get() {
-				spawn(async move {
-					timer(Duration::from_millis(if workspace { 120 } else { 250 })).await;
+				prelude::spawn(async move {
+					prelude::timer(Duration::from_millis(if workspace { 120 } else { 250 })).await;
+
 					if pending.get_untracked() {
 						shown.set(true);
 					}
 				});
 			}
 		});
+
 		Self { pending, shown, workspace }
 	}
 
@@ -655,7 +457,8 @@ impl Arrival {
 
 	pub(crate) fn feedback(self) -> impl IntoElement {
 		let workspace = self.workspace;
-		when(
+
+		prelude::when(
 			move || self.pending.get(),
 			move || {
 				let (label, edge) = if workspace {
@@ -664,13 +467,13 @@ impl Arrival {
 					("Loading conversation", 32.)
 				};
 				let started = Instant::now();
-				let row = view()
+				let row = prelude::view()
 					.role(AccessibilityRole::Status)
 					.label(label)
-					.min_h(px(24.))
+					.min_h(prelude::px(24.))
 					.items_center()
 					.flex_none()
-					.gap(px(8.));
+					.gap(prelude::px(8.));
 				let row = if workspace {
 					row.child(indicator(State::Opening, State::Opening, started, edge))
 				} else {
@@ -681,7 +484,8 @@ impl Arrival {
 						edge,
 					))
 				};
-				view()
+
+				prelude::view()
 					.absolute()
 					.inset_0()
 					.items_center()
@@ -695,6 +499,140 @@ impl Arrival {
 	}
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Catalog {
+	bodies: BTreeMap<String, Body>,
+	palettes: BTreeMap<String, BTreeMap<String, String>>,
+	expressions: BTreeMap<String, Part>,
+	accessories: BTreeMap<String, Part>,
+	props: BTreeMap<String, Part>,
+	hand_styles: BTreeMap<String, Part>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Body {
+	first_row: usize,
+	rows: Vec<[f32; 2]>,
+	shade: Vec<[f32; 4]>,
+	highlight: Vec<[f32; 4]>,
+	particles: Vec<[f32; 4]>,
+	anchors: BTreeMap<String, [f32; 2]>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+	rects: Vec<(f32, f32, f32, f32, String)>,
+	anchor: Option<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+struct Traits {
+	palette: String,
+	expression: String,
+	accessory: String,
+	prop: String,
+	held_right: bool,
+}
+impl Traits {
+	fn for_seed(seed: &str) -> Self {
+		Self {
+			palette: pick(seed, "palette", &CATALOG.palettes),
+			expression: pick(seed, "expression", &CATALOG.expressions),
+			accessory: pick(seed, "accessory", &CATALOG.accessories),
+			prop: pick(seed, "prop", &CATALOG.props),
+			held_right: hash(&format!("{seed}:held-side")) % 2 == 1,
+		}
+	}
+}
+
+#[derive(Clone, Copy)]
+struct Pixel {
+	rect: [f32; 4],
+	color: u32,
+	angle: f32,
+}
+impl Pixel {
+	fn eye(self, blink: bool) -> Self {
+		let [x, _, w, _] = self.rect;
+
+		if blink { Self { rect: [x, 17.3, w, 0.45], ..self } } else { self }
+	}
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Grid {
+	unit: f32,
+	density: f32,
+}
+impl Grid {
+	fn new(edge: f32, density: f32) -> Self {
+		Self { unit: edge / 32., density }
+	}
+
+	fn snap(self, value: f32) -> f32 {
+		(value * self.density).round() / self.density
+	}
+
+	// Move an entire piece by one physical-pixel translation. Rounding after
+	// adding a subpixel pose would deform the outline as it moves.
+	fn offset(self, by: [f32; 2]) -> [f32; 2] {
+		by.map(|v| self.snap(v * self.unit))
+	}
+
+	fn rect(self, pixel: &Pixel, origin: [f32; 2], size: f32) -> [f32; 4] {
+		let [x, y, w, h] = pixel.rect;
+		let edge = |v: f32| {
+			let position = v * self.unit;
+
+			if pixel.angle == 0. { self.snap(position) } else { position }
+		};
+		let left = origin[0] + edge(x + w * (1. - size) / 2.);
+		let top = origin[1] + edge(y + h * (1. - size) / 2.);
+		let right = origin[0] + edge(x + w * (1. + size) / 2.);
+		let bottom = origin[1] + edge(y + h * (1. + size) / 2.);
+
+		[left, top, right - left, bottom - top]
+	}
+
+	fn paint(self, brush: &mut Painter, pixel: &Pixel, origin: [f32; 2], size: f32, opacity: f32) {
+		let [left, top, w, h] = self.rect(pixel, origin, size);
+		let a = alpha(opacity);
+
+		if a == 0 || w <= 0. || h <= 0. {
+			return;
+		}
+
+		let p = mem::take(brush).fill_color(prelude::rgba((pixel.color << 8) | a));
+
+		*brush = if pixel.angle == 0. {
+			p.fill_rect(prelude::px(left), prelude::px(top), prelude::px(w), prelude::px(h))
+		} else {
+			p.save()
+				.translate(prelude::px(left + w / 2.), prelude::px(top + h / 2.))
+				.rotate(pixel.angle)
+				.fill_rect(
+					prelude::px(-w / 2.),
+					prelude::px(-h / 2.),
+					prelude::px(w),
+					prelude::px(h),
+				)
+				.restore()
+		};
+	}
+}
+
+/// The body sits high within the sprite to leave room for the gesture. Align
+/// it with the text once, keeping the full canvas and its movement intact.
+pub(crate) fn inline_indicator(action: State, pose: State, started: Instant, edge: f32) -> View {
+	prelude::view()
+		.relative()
+		.top(prelude::px(2.))
+		.flex_none()
+		.child(indicator(action, pose, started, edge))
+}
+
 pub(crate) fn label(
 	status: &'static str,
 	started: Instant,
@@ -703,96 +641,217 @@ pub(crate) fn label(
 	sweep(status, started, sweep_enabled, 12.)
 }
 
-fn sweep(
-	status: &'static str,
-	started: Instant,
-	sweep_enabled: bool,
-	size: f32,
-) -> impl IntoElement {
-	dynamic(move || {
-		let line = text("")
-			.text_size(px(size))
-			.line_height(px(18.))
-			.text_color(move || rgb(settings::muted()));
-		if settings::reduced_motion() || !sweep_enabled {
-			return line.child(status);
-		}
-		let sweep = signal(-1_f32);
-		spawn(async move {
-			loop {
-				let time = next_frame().await.saturating_duration_since(started).as_secs_f32();
-				let phase = (time - 0.7).rem_euclid(3.2);
-				sweep.set(if phase <= 1.15 { phase / 1.15 * 1.5 - 0.25 } else { -1. });
-			}
-		});
-		let face = format!("{size}px {}", settings::font_family());
-		let width = measure_text(&face, status).0.max(1.);
-		line.children(status.grapheme_indices(true).map(move |(start, letter)| {
-			let x = |i| measure_text(&face, &status[..i]).0;
-			let center = (x(start) + x(start + letter.len())) / (width * 2.);
-			text(letter).text_color(move || {
-				let light = (1. - (center - sweep.get()).abs() / 0.26).clamp(0., 1.);
-				rgb(settings::muted()).blend(rgb(settings::ink()).alpha(light * 0.9))
-			})
-		}))
-	})
-}
-
 pub(crate) fn portrait(seed: String, edge: f32) -> impl IntoElement {
-	dynamic(move || {
+	prelude::dynamic(move || {
 		let drawing = Drawing::new(&seed, ColorScheme::current());
 		let started = Instant::now();
 		let actor = Actor::new(&seed, "Idle", started);
-		let time = signal(started);
+		let time = prelude::signal(started);
 		let reduced = settings::reduced_motion();
+
 		if !reduced {
-			spawn(async move {
+			prelude::spawn(async move {
 				loop {
-					nsh_core::prelude::timer(std::time::Duration::from_millis(42)).await;
-					time.set(next_frame().await);
+					prelude::timer(Duration::from_millis(42)).await;
+
+					time.set(prelude::next_frame().await);
 				}
 			});
 		}
-		canvas(move || {
+
+		prelude::canvas(move || {
 			let mut p = Painter::new();
+
 			drawing.draw(
 				&mut p,
 				[0., 0.],
 				edge,
 				actor.sample(time.get(), reduced),
 				1.,
-				pixel_ratio(),
+				prelude::pixel_ratio(),
 			);
+
 			p
 		})
-		.w(px(edge * 1.25))
-		.h(px(edge))
+		.w(prelude::px(edge * 1.25))
+		.h(prelude::px(edge))
 		.flex_none()
+	})
+}
+
+fn alpha(opacity: f32) -> u32 {
+	(opacity * 255.).round().clamp(0., 255.) as u32
+}
+
+fn hash(value: &str) -> u32 {
+	value.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+}
+
+fn pick<T>(seed: &str, category: &str, choices: &BTreeMap<String, T>) -> String {
+	choices
+		.keys()
+		.max_by_key(|id| hash(&format!("{seed}:{category}:{id}")))
+		.expect("catalog choices")
+		.clone()
+}
+
+/// Share the actor and label clock through live updates and the reply footer handoff.
+fn indicator(action: State, pose: State, started: Instant, edge: f32) -> impl IntoElement {
+	prelude::dynamic(move || {
+		let theme = ColorScheme::current();
+		let main = Drawing::activity(action, theme, false);
+		let peer =
+			(action == State::Handoff).then(|| Drawing::activity(State::Waiting, theme, true));
+		let width = edge * if peer.is_some() { 3.6 } else { 1.25 };
+		let reduced = settings::reduced_motion();
+		let elapsed = prelude::signal(started.elapsed().as_secs_f32());
+
+		if !reduced && pose != State::Still {
+			prelude::spawn(async move {
+				loop {
+					let now = prelude::next_frame().await;
+					let t = now.saturating_duration_since(started).as_secs_f32();
+
+					#[cfg(feature = "desktop-benchmark")]
+					crate::workspace::benchmark::refresh::Probe::Working.frame(now);
+					elapsed.set(t);
+
+					if pose == State::Done && t >= 2.2 {
+						break;
+					}
+				}
+			});
+		}
+
+		prelude::canvas(move || {
+			let mut brush = Painter::new();
+			let density = prelude::pixel_ratio().max(1.);
+			let seconds = elapsed.get();
+
+			#[cfg(feature = "desktop-benchmark")]
+			crate::workspace::benchmark::refresh::Probe::Working.updated();
+
+			let frame = |state| {
+				if reduced {
+					(State::Idle, 0.)
+				} else if state == State::Done && seconds >= 2.2 {
+					(State::Still, 0.)
+				} else {
+					(state, seconds)
+				}
+			};
+
+			if let Some(peer) = peer.as_ref() {
+				if !reduced {
+					let phase = (seconds / 2.4).rem_euclid(1.);
+					let opacity = (phase / 0.15).min(1.) * ((1. - phase) / 0.15).min(1.);
+					let color = theme.loading_mascot_colors(false).light;
+
+					brush = brush
+						.fill_color(prelude::rgba((color << 8) | (opacity * 255.).round() as u32))
+						.fill_rect(
+							prelude::px(edge * (1.17 + phase * 1.3)),
+							prelude::px(edge * 0.55),
+							prelude::px(edge / 8.),
+							prelude::px(edge / 8.),
+						);
+				}
+
+				peer.draw(
+					&mut brush,
+					[width - edge * 1.25, 0.],
+					edge,
+					frame(State::Waiting),
+					1.,
+					density,
+				);
+			}
+
+			main.draw(&mut brush, [0., 0.], edge, frame(pose), 1., density);
+
+			brush
+		})
+		.w(prelude::px(width))
+		.h(prelude::px(edge))
+		.flex_none()
+	})
+}
+
+fn sweep(
+	status: &'static str,
+	started: Instant,
+	sweep_enabled: bool,
+	size: f32,
+) -> impl IntoElement {
+	prelude::dynamic(move || {
+		let line = prelude::text("")
+			.text_size(prelude::px(size))
+			.line_height(prelude::px(18.))
+			.text_color(move || prelude::rgb(settings::muted()));
+
+		if settings::reduced_motion() || !sweep_enabled {
+			return line.child(status);
+		}
+
+		let sweep = prelude::signal(-1_f32);
+
+		prelude::spawn(async move {
+			loop {
+				let time =
+					prelude::next_frame().await.saturating_duration_since(started).as_secs_f32();
+				let phase = (time - 0.7).rem_euclid(3.2);
+
+				sweep.set(if phase <= 1.15 { phase / 1.15 * 1.5 - 0.25 } else { -1. });
+			}
+		});
+
+		let face = format!("{size}px {}", settings::font_family());
+		let width = prelude::measure_text(&face, status).0.max(1.);
+
+		line.children(status.grapheme_indices(true).map(move |(start, letter)| {
+			let x = |i| prelude::measure_text(&face, &status[..i]).0;
+			let center = (x(start) + x(start + letter.len())) / (width * 2.);
+
+			prelude::text(letter).text_color(move || {
+				let light = (1. - (center - sweep.get()).abs() / 0.26).clamp(0., 1.);
+
+				prelude::rgb(settings::muted())
+					.blend(prelude::rgb(settings::ink()).alpha(light * 0.9))
+			})
+		}))
 	})
 }
 
 #[cfg(test)]
 mod actor_tests {
-	use super::{Actor, State};
 	use std::time::{Duration, Instant};
+
+	use crate::cloudlet::{Actor, State};
 
 	#[test]
 	fn dock_motion_survives_refresh_and_celebrates_a_returned_reply_once() {
 		let start = Instant::now();
 		let at = |ms| start + Duration::from_millis(ms);
+
 		for finished in ["Reply received", "Marked complete", "Idle"] {
 			let mut actor = Actor::new("guide", "Waiting", start);
+
 			actor.update("Running", at(20));
 			actor.update("Running", at(820));
+
 			assert_eq!(actor.sample(at(830), false).0, State::Hopping);
 			assert_eq!(actor.sample(at(950), false).0, State::Working);
 			assert_eq!(actor.sample(at(950), true), (State::Idle, 0.));
-			actor.update(finished, at(1200));
-			actor.update(finished, at(2100));
-			assert_eq!(actor.sample(at(2200), false).0, State::Done);
-			assert_eq!(actor.sample(at(3500), false).0, State::Idle);
-			actor.update("Status unavailable", at(3700));
-			assert_eq!(actor.sample(at(3700), false).0, State::Attention);
+
+			actor.update(finished, at(1_200));
+			actor.update(finished, at(2_100));
+
+			assert_eq!(actor.sample(at(2_200), false).0, State::Done);
+			assert_eq!(actor.sample(at(3_500), false).0, State::Idle);
+
+			actor.update("Status unavailable", at(3_700));
+
+			assert_eq!(actor.sample(at(3_700), false).0, State::Attention);
 		}
 	}
 }

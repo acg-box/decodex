@@ -44,7 +44,10 @@ use decodex_database::{
 	AccountCommandKind, AccountCommandReceiptClaim, CommandIdentity, SqliteStore,
 };
 use decodex_protocol::ConversationModelSettingsResult;
-use recap_socket::desktop_controls::{self, Provider};
+use recap_socket::{
+	desktop_controls::{self, Provider},
+	plans,
+};
 
 pub(crate) struct NoRefresh;
 impl CredentialRefreshPort for NoRefresh {
@@ -183,9 +186,11 @@ fn tool_call(input: &Value, suffix: &str, id: &str, args: Value) -> Value {
 			specs.iter().filter_map(|s| s["name"].as_str()).collect::<Vec<_>>()
 		)
 	});
+
 	call["id"] = id.into();
 	call["call_id"] = format!("{id}-call").into();
 	call["arguments"] = args.to_string().into();
+
 	call
 }
 
@@ -236,11 +241,11 @@ fn fixture_inference_response(
 		);
 		r#"{"summary":"The requested fix was tested; installation is still pending.","next_action":null}"#
 	} else {
-		recap_socket::plans::answer(input, serial).unwrap_or("Saved native answer")
+		plans::answer(input, serial).unwrap_or("Saved native answer")
 	};
 	let output = if env::var("DECODEX_TEST_APP_UI").as_deref() == Ok("1") && serial == 0 {
 		tool_call(input, "counter", "widget-origin", serde_json::json!({"value":7}))
-	} else if !title && let Some(call) = recap_socket::plans::reply(input, serial) {
+	} else if !title && let Some(call) = plans::reply(input, serial) {
 		call
 	} else {
 		serde_json::json!({"type":"message","role":"assistant","id":"answer","content":[{"type":"output_text","text":answer}]})

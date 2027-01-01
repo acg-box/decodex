@@ -5,7 +5,7 @@ use reqwest::{Client, Method, Url, redirect::Policy};
 use serde_json::Value;
 
 use crate::agent::{self, AgentError};
-use decodex_codex::app_server_client::{AppServerClient, assistant_text};
+use decodex_codex::app_server_client::{self, AppServerClient};
 use decodex_components::{ComponentStore, ragflow};
 use decodex_core::assistant::{MemoryImportStatus, RagflowConnection};
 use decodex_database::SqliteStore;
@@ -141,6 +141,7 @@ pub(crate) async fn tool(
 		.assistant_identity(owner.into())
 		.await?
 		.ok_or_else(|| AgentError::Rejected("Assistant unavailable".into()))?;
+
 	if args["operation"] == "status" {
 		return Ok(
 			serde_json::json!({"receipts":store.assistant_memory_receipts(owner.into()).await?,"processing":"queued means accepted for asynchronous extraction, not searchable completion; unknown is never resent automatically"}),
@@ -366,7 +367,8 @@ fn memory_exchange(items: &Value) -> Result<Option<(String, String)>, AgentError
 			}
 		} else if item["type"] == "agentMessage"
 			&& (item["phase"].is_null() || item["phase"] == "final_answer")
-			&& let Some(text) = assistant_text(item).filter(|text| !text.trim().is_empty())
+			&& let Some(text) =
+				app_server_client::assistant_text(item).filter(|text| !text.trim().is_empty())
 		{
 			output.push(text);
 		}

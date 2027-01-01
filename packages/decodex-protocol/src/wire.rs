@@ -44,6 +44,7 @@ use crate::{
 	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
 	PromptInputUploadStatus, ProtocolVersion, ResourceOwnersRequest, ResourceOwnersResult,
 	TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
+	work::{RetainedMethod, WorkMap, WorkMapQuery, WorkPage, WorkQuery},
 };
 
 /// Maximum UTF-8 size of any human-readable text carried by the wire protocol.
@@ -2504,7 +2505,7 @@ pub enum QueryPayload {
 		work_id: EntityId,
 	},
 	/// List Work for the connected local user. The request cannot select the viewer.
-	ListWork(crate::work::WorkQuery),
+	ListWork(WorkQuery),
 	/// Methods retained by the local user for a new goal in this exact scope.
 	ListWorkMethods {
 		/// Selected owner.
@@ -2513,7 +2514,7 @@ pub enum QueryPayload {
 		project_id: Option<EntityId>,
 	},
 	/// Read the user's Work headers and links for one local view.
-	GetWorkMap(crate::work::WorkMapQuery),
+	GetWorkMap(WorkMapQuery),
 	/// Read one saved Work without invoking a model or replaying an action.
 	GetWorkDetail {
 		/// Exact business Work identity.
@@ -3349,11 +3350,11 @@ pub enum QueryResultPayload {
 	/// Saved Guardian assessments and explicit user approval receipts.
 	PrivateReviewDetails(PrivateReviewDetailsResult),
 	/// An authorized Work list, or no page if the query is unavailable.
-	WorkPage(Option<crate::work::WorkPage>),
+	WorkPage(Option<WorkPage>),
 	/// Recent approved methods for the selected owner and project.
-	WorkMethods(Option<Vec<crate::work::RetainedMethod>>),
+	WorkMethods(Option<Vec<RetainedMethod>>),
 	/// A local page of Work and its dependencies, or unavailable.
-	WorkMap(Option<crate::work::WorkMap>),
+	WorkMap(Option<WorkMap>),
 	/// One exact selected Work view page.
 	WorkDetail(WorkDetailResult),
 	/// Saved native action-review evidence.

@@ -1,43 +1,18 @@
 //! Business coordination through the existing native input and inbox owners.
 mod delivery;
 mod layerfs;
-use delivery::Evidence;
+
 pub(crate) use layerfs::Drafts;
 
-use crate::agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents};
-use decodex_core::work::{
-	InputEvidence, InputState, ResultSource, WorkCommand, WorkQuery, WorkResult,
+use crate::{
+	agent::{self, AgentCoordinator, AgentError, AgentWorkItem, Value, native_subagents},
+	agent_message_history,
 };
-
-/// Contribution previews and delivery checks read the same public text.
-fn output_text(item: &Value) -> Option<&str> {
-	match item["type"].as_str()? {
-		"agentMessage" => crate::agent_message_history::assistant_text(item),
-		"plan" => item["text"].as_str(),
-		_ => None,
-	}
-}
-
-pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
-	match args.get("query") {
-		None => Ok(WorkQuery::default()),
-		Some(q) => serde_json::from_value::<WorkQuery>(q.clone())
-			.ok()
-			.filter(WorkQuery::is_valid)
-			.ok_or_else(|| AgentError::Invalid("Invalid Work query".into())),
-	}
-}
-
-pub(super) fn list_schema() -> Value {
-	serde_json::json!({
-		"type":"object","additionalProperties":false,
-		"properties":{
-			"search":{"type":"string"},"project_id":{"type":"string"},
-			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
-			"filter":{"type":"string","enum":["all","decision","due","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
-		}
-	})
-}
+use decodex_core::{
+	BlobHash,
+	work::{InputEvidence, InputState, ResultSource, WorkCommand, WorkQuery, WorkResult},
+};
+use delivery::Evidence;
 
 impl AgentCoordinator {
 	pub(super) async fn agent_directory(&self) -> Result<Vec<Value>, AgentError> {
@@ -57,58 +32,9 @@ impl AgentCoordinator {
 		args: &Value,
 	) -> Result<Value, AgentError> {
 		if name == "work_read" {
-			if let Some(id) = args["nativeContributionId"].as_str() {
-				return self.native_contribution_outputs(agent, id, args["cursor"].as_str()).await;
-			}
-
-			let turn = agent
-				.active_turn_id
-				.clone()
-				.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
-			let selection = args.get("workId");
-			let portfolio = match selection {
-				Some(Value::String(id)) if !id.trim().is_empty() && !args["query"].is_object() => {
-					let detail =
-						self.store.agent_work_portfolio(agent.id.clone(), Some(id.clone())).await?;
-					Self::restore_exports(&self.store, &detail).await;
-					let mut view = serde_json::json!(detail);
-					if let Ok(statuses) = self.draft_status(&agent.id, &detail).await
-						&& !statuses.is_empty()
-					{
-						view["drafts"] = Value::Array(statuses);
-					}
-					view
-				},
-				Some(_) =>
-					return Err(AgentError::Invalid("Select one Work or list a page".into())),
-				None => serde_json::json!(
-					self.store.agent_work_page(agent.id.clone(), list_query(args)?).await?
-				),
-			};
-			let (events, outputs) =
-				self.store.read_agent_transcript(agent.id.clone(), None, 20).await?;
-			let mut result = serde_json::json!({
-				"portfolio":portfolio,
-				"nativeIdentity":{"agentId":agent.id,"threadId":agent.codex_thread_id,"turnId":turn},
-				"commandContract":include_str!("work_manage.md").trim(),
-				"agents": self.agent_directory().await?,
-				"projects":self.store.projects().await?.into_iter()
-					.filter(|p|p.lead_agent_id.as_ref()==Some(&agent.id) || p.agent_ids.contains(&agent.id))
-					.map(|p|serde_json::json!({"id":p.id,"name":p.name})).collect::<Vec<_>>(),
-				"inbox":self.store.list_agent_events_for_turn(agent.id.clone(),turn,100).await?,
-				"decisionEvents":events.into_iter()
-					.filter(|e| matches!(e.event_kind.as_str(),"user_message"|"async_question_answer"))
-					.map(|e|serde_json::json!({"eventId":e.id,"kind":e.event_kind,"deliveredTurnId":e.delivered_turn_id})).collect::<Vec<_>>(),
-			});
-			if selection.is_some()
-				&& portfolio["works"].as_array().is_some_and(|works| !works.is_empty())
-			{
-				result["publicOutputs"]=Value::Array(outputs.into_iter().map(|output|serde_json::json!({
-					"turnId":output.turn_id,"itemId":output.item_id,"kind":output.kind,"text":output.text,"truncated":output.truncated
-				})).collect());
-			}
-			return Ok(result);
+			return self.read_agent_work(agent, args).await;
 		}
+
 		match args["command"]["operation"].as_str() {
 			Some("publish_draft") => return self.publish_draft(&agent.id, args).await,
 			Some("merge_drafts") => return self.merge_drafts(agent, args).await,
@@ -125,6 +51,7 @@ impl AgentCoordinator {
 			"recorded":true,
 			"completion":"Only a current owner assessment completes Work. Native delivery, acceptance and returned evidence remain separate."
 		});
+
 		if matches!(
 			command,
 			WorkCommand::ResolvePlan { .. }
@@ -171,11 +98,75 @@ impl AgentCoordinator {
 			if self.save_managed_file(&agent.id, &command_id, &command, false).await? {
 				return Ok(receipt);
 			}
+
 			self.verify_work_command(&agent.id, &command).await?;
 			self.store.apply_work_command(agent.id.clone(), command_id, command, false).await?;
 		}
 
 		Ok(receipt)
+	}
+
+	async fn read_agent_work(
+		&mut self,
+		agent: &AgentWorkItem,
+		args: &Value,
+	) -> Result<Value, AgentError> {
+		if let Some(id) = args["nativeContributionId"].as_str() {
+			return self.native_contribution_outputs(agent, id, args["cursor"].as_str()).await;
+		}
+
+		let turn = agent
+			.active_turn_id
+			.clone()
+			.ok_or_else(|| AgentError::Invalid("Agent has no active turn".into()))?;
+		let selection = args.get("workId");
+		let portfolio = match selection {
+			Some(Value::String(id)) if !id.trim().is_empty() && !args["query"].is_object() => {
+				let detail =
+					self.store.agent_work_portfolio(agent.id.clone(), Some(id.clone())).await?;
+
+				Self::restore_exports(&self.store, &detail).await;
+
+				let mut view = serde_json::json!(detail);
+
+				if let Ok(statuses) = self.draft_status(&agent.id, &detail).await
+					&& !statuses.is_empty()
+				{
+					view["drafts"] = Value::Array(statuses);
+				}
+
+				view
+			},
+			Some(_) => return Err(AgentError::Invalid("Select one Work or list a page".into())),
+			None => serde_json::json!(
+				self.store.agent_work_page(agent.id.clone(), list_query(args)?).await?
+			),
+		};
+		let (events, outputs) =
+			self.store.read_agent_transcript(agent.id.clone(), None, 20).await?;
+		let mut result = serde_json::json!({
+			"portfolio":portfolio,
+			"nativeIdentity":{"agentId":agent.id,"threadId":agent.codex_thread_id,"turnId":turn},
+			"commandContract":include_str!("work_manage.md").trim(),
+			"agents": self.agent_directory().await?,
+			"projects":self.store.projects().await?.into_iter()
+				.filter(|p|p.lead_agent_id.as_ref()==Some(&agent.id) || p.agent_ids.contains(&agent.id))
+				.map(|p|serde_json::json!({"id":p.id,"name":p.name})).collect::<Vec<_>>(),
+			"inbox":self.store.list_agent_events_for_turn(agent.id.clone(),turn,100).await?,
+			"decisionEvents":events.into_iter()
+				.filter(|e| matches!(e.event_kind.as_str(),"user_message"|"async_question_answer"))
+				.map(|e|serde_json::json!({"eventId":e.id,"kind":e.event_kind,"deliveredTurnId":e.delivered_turn_id})).collect::<Vec<_>>(),
+		});
+
+		if selection.is_some()
+			&& portfolio["works"].as_array().is_some_and(|works| !works.is_empty())
+		{
+			result["publicOutputs"]=Value::Array(outputs.into_iter().map(|output|serde_json::json!({
+					"turnId":output.turn_id,"itemId":output.item_id,"kind":output.kind,"text":output.text,"truncated":output.truncated
+				})).collect());
+		}
+
+		Ok(result)
 	}
 
 	async fn propose_feedback(
@@ -191,16 +182,20 @@ impl AgentCoordinator {
 		let fields = entry
 			.as_object_mut()
 			.ok_or_else(|| AgentError::Invalid("Include a feedback entry.".into()))?;
-		let id = decodex_core::BlobHash::digest(
+		let id = BlobHash::digest(
 			serde_json::json!(["feedback", agent.id, thread, turn, command]).to_string().as_bytes(),
 		)
 		.to_hex();
+
 		fields.insert("id".into(), id.into());
+
 		let entry = serde_json::from_value(entry)
 			.map_err(|e| AgentError::Invalid(format!("Invalid feedback draft: {e}")))?;
+
 		self.store
 			.propose_work_feedback(agent.id.clone(), thread.clone(), turn.clone(), command, entry)
 			.await?;
+
 		Ok(serde_json::json!({
 			"recorded":false,"draft":true,
 			"next":"The user can review the draft below this reply and save it. Keep the button labels exact if mentioned: \"Review feedback\", \"Save feedback\". The original delivery is unchanged."
@@ -220,6 +215,7 @@ impl AgentCoordinator {
 			// Only an explicit local choice reaches this path. A model cannot follow a private
 			// link.
 			let consumer = self.store.work_portfolio(Some(work_id.clone())).await?;
+
 			if !consumer
 				.works
 				.iter()
@@ -227,6 +223,7 @@ impl AgentCoordinator {
 			{
 				return Err(AgentError::Rejected("The consumer has changed".into()));
 			}
+
 			let input = consumer
 				.links
 				.iter()
@@ -238,8 +235,10 @@ impl AgentCoordinator {
 				})
 				.ok_or_else(|| AgentError::Rejected("The input has changed".into()))?;
 			let result = self.store.work_result(input.related_work_id.clone(), id.clone()).await?;
+
 			self.verify_work_result(&result.agent_id, &result).await?;
 		}
+
 		Ok(())
 	}
 
@@ -251,6 +250,7 @@ impl AgentCoordinator {
 		if matches!(command, WorkCommand::CheckInput { .. }) {
 			return self.verify_input(actor, command).await;
 		}
+
 		if let WorkCommand::Complete { work_id, expected_requirements, assessment } = command {
 			self.inspect_delivery(actor, work_id, expected_requirements, assessment).await?;
 		}
@@ -520,6 +520,7 @@ impl AgentCoordinator {
 			self.client.thread_read_item(thread_id, turn_id, item_id).await?.ok_or_else(|| {
 				AgentError::Rejected("Exact native Result item was not available".into())
 			})?;
+
 		Evidence::native(&item)
 	}
 }
@@ -617,6 +618,7 @@ impl AgentCoordinator {
 				)
 			}) {
 				let text = output_text(item).map(|s| s.chars().take(4_096).collect::<String>());
+
 				outputs.push(
 					serde_json::json!({"threadId":child,"turnId":turn["id"],"itemId":item["id"],
 					"kind":item["type"],"status":turn["status"],"text":text}),
@@ -683,11 +685,41 @@ impl AgentCoordinator {
 	}
 }
 
+pub(super) fn list_query(args: &Value) -> Result<WorkQuery, AgentError> {
+	match args.get("query") {
+		None => Ok(WorkQuery::default()),
+		Some(q) => serde_json::from_value::<WorkQuery>(q.clone())
+			.ok()
+			.filter(WorkQuery::is_valid)
+			.ok_or_else(|| AgentError::Invalid("Invalid Work query".into())),
+	}
+}
+
+pub(super) fn list_schema() -> Value {
+	serde_json::json!({
+		"type":"object","additionalProperties":false,
+		"properties":{
+			"search":{"type":"string"},"project_id":{"type":"string"},
+			"after":{"type":"string","description":"Pass next_after from the previous Work page."},
+			"filter":{"type":"string","enum":["all","decision","due","inputs","open","paused","blocked","ready","waiting","review","completed","cancelled"]}
+		}
+	})
+}
+
 pub(super) fn tools() -> Vec<Value> {
 	vec![
 		serde_json::json!({"name":"work_read","description":"List Work owned by or shared with this Agent. Use query.search to filter the list. Includes this Agent’s identity, inbox, decision event IDs and projects, the Agent directory and the work_manage contract. Listing Work does not open other conversations. Read before assigning, recovering or assessing Work. Ordinary chat and native subagents need no Work records.","inputSchema":{"type":"object","properties":{"query":list_schema(),"workId":{"type":"string","description":"Read evidence for a single authorized Work instead of listing headers."},"waitForDrafts":{"type":"boolean","description":"With workId, wait for this turn’s active writers and return their receipts. Read workId alone for all results."},"nativeContributionId":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false}}),
 		serde_json::json!({"name":"work_manage","description":"Apply a Work command. Use write_drafts for independent file assignments and merge_drafts for a combined delivery. Read work_read.commandContract for the operation fields and example, and work_read.nativeIdentity.agentId for your owner identity. Use a stable commandId for retries.","inputSchema":{"type":"object","properties":{"commandId":{"type":"string"},"reviewId":{"type":"string","description":"For complete only, return this after comparing the evidence with the requirements."},"command":{"type":"object","properties":{"operation":{"type":"string"}},"required":["operation"],"additionalProperties":true}},"required":["commandId","command"],"additionalProperties":false}}),
 	]
+}
+
+/// Contribution previews and delivery checks read the same public text.
+fn output_text(item: &Value) -> Option<&str> {
+	match item["type"].as_str()? {
+		"agentMessage" => agent_message_history::assistant_text(item),
+		"plan" => item["text"].as_str(),
+		_ => None,
+	}
 }
 
 /// Match the actual native user input, never a quotation in an assistant answer.

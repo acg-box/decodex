@@ -1,16 +1,27 @@
 //! Display preferences retain their macOS keys and remain independent of service profiles.
-use super::{
-	Request, action, actions, body, choice_button, divided, group, note, preference, row, toggle,
-};
-use crate::overlay::{self, Overlay};
+use std::{iter, ops::RangeInclusive};
+
 use nsh_base::{SelectElement, SelectEntry, SelectEvent, SelectItem, SelectValue};
-use nsh_core::prelude::{
-	AccessibilityRole, Accessible, AnyElement, Bounds, ComponentBuilder, FluentBuilder, FontWeight,
-	Interactive, IntoElement, Painter, ParentElement, Points, SharedString, Signal, Styled, View,
-	dynamic, font_scale, global, point, px, reduce_motion, relative, rgb, rgba, run_on_main_thread,
-	screen_reader, set_font_scale, signal, size, view, when,
+use nsh_core::{
+	element,
+	prelude::{
+		self, AccessibilityRole, Accessible as _, AnyElement, Bounds, ComponentBuilder as _,
+		FluentBuilder as _, FontWeight, Interactive as _, IntoElement as _, Owner, Painter,
+		ParentElement as _, Points, SharedString, Signal, Styled as _, View, size,
+	},
 };
+use objc2::MainThreadMarker;
+use objc2_app_kit::NSFontManager;
 use serde::{Deserialize, Serialize};
+
+use crate::{
+	overlay::{self, Overlay},
+	settings::{
+		self, Request,
+		colors::{PRESETS, Palette},
+	},
+	workspace,
+};
 
 const THEME: &str = "DecodexColorTheme";
 const FONTS: &str = "DecodexTypography";
@@ -20,171 +31,12 @@ const SMOOTH: &str = "DecodexSmoothScrolling";
 #[derive(Clone, Copy, Default)]
 struct Theme(usize);
 
-use super::colors::{PRESETS, Palette};
-
-pub(crate) fn palette() -> &'static Palette {
-	let (_, _, dark, light) = PRESETS[global::<Theme>().get().0];
-	if crate::dark() { dark } else { light }
-}
-pub(crate) fn canvas() -> u32 {
-	palette().canvas
-}
-pub(crate) fn ink() -> u32 {
-	palette().text
-}
-pub(crate) fn muted() -> u32 {
-	palette().text_muted
-}
-pub(crate) fn accent() -> u32 {
-	palette().accent
-}
-pub(crate) fn accent_fill(alpha: u8) -> u32 {
-	(accent() << 8) | u32::from(alpha)
-}
-
-pub(crate) fn reduced_motion() -> bool {
-	reduce_motion() || screen_reader()
-}
-
 #[derive(Clone, Copy)]
 struct SmoothWheel(bool);
-
 impl Default for SmoothWheel {
 	fn default() -> Self {
-		Self(!matches!(preference(SMOOTH, None).as_deref(), Some("false" | "NO" | "0")))
+		Self(!matches!(settings::preference(SMOOTH, None).as_deref(), Some("false" | "NO" | "0")))
 	}
-}
-
-pub(crate) fn smooth_wheel() -> bool {
-	global::<SmoothWheel>().get().0 && !reduced_motion()
-}
-
-pub(super) fn motion() -> View {
-	toggle(
-		"Smooth scrolling",
-		"Animate mouse-wheel scrolling. Trackpad gestures stay direct.",
-		global::<SmoothWheel>().get().0,
-		true,
-		|on| {
-			preference(SMOOTH, Some(if on { "true" } else { "false" }));
-			global::<SmoothWheel>().set(SmoothWheel(on));
-		},
-	)
-}
-
-pub(super) fn themes() -> View {
-	let selected = global::<Theme>();
-	group(
-		"Color theme",
-		dynamic(move || {
-			let active = selected.get().0;
-			view().w_full().flex_row().flex_wrap().gap_y(px(8.)).py(px(8.)).children(
-				PRESETS.iter().enumerate().map(|(index, &(id, name, dark, light))| {
-					let checked = active == index;
-					let colors = if crate::dark() { dark } else { light };
-					nsh_base::button()
-						.accessibility_label(format!("Color theme ({name})"))
-						.selected(checked)
-						.cursor_pointer()
-						.rounded(px(8.))
-						.flex_col()
-						.flex_none()
-						.gap(px(4.))
-						.px(px(4.))
-						.py(px(2.))
-						.w(relative(0.2))
-						.min_w(px(96.))
-						.border(px(1.))
-						.border_color(rgba(0))
-						.transition_colors()
-						.duration(super::hover_duration)
-						.ease_out()
-						.hover(|s| s.bg(rgba(super::tint())))
-						.active(|s| s.bg(rgba(accent_fill(0x30))))
-						.focus_visible(|s| s.border_color(rgb(accent())))
-						.child(preview(colors, checked))
-						.child(
-							view()
-								.flex_row()
-								.items_center()
-								.gap(px(4.))
-								.min_w(px(0.))
-								.px(px(3.))
-								.child(
-									body(name)
-										.number_of_lines(1)
-										.line_height(px(15.))
-										.font_weight(FontWeight::MEDIUM),
-								)
-								.when(checked, |v| {
-									v.child(
-										body("✓").line_height(px(15.)).text_color(|| rgb(accent())),
-									)
-								}),
-						)
-						.on_press(move || {
-							preference(THEME, Some(id));
-							selected.set(Theme(index));
-						})
-				}),
-			)
-		}),
-	)
-}
-
-// Use the same miniature workspace proportions for all palettes, including at narrow widths.
-fn preview(palette: &Palette, checked: bool) -> View {
-	let (background, foreground, muted, accent) =
-		(palette.canvas, palette.text, palette.text_muted, palette.accent);
-	let width = signal(108.);
-	let foreground = foreground << 8;
-	let muted = muted << 8;
-	let accent = accent << 8;
-	view()
-		.w_full()
-		.h(px(36.))
-		.flex_none()
-		.rounded(px(6.))
-		.overflow_hidden()
-		.border(px(1.))
-		.border_color(rgba(if checked { accent | 0xff } else { super::tint() }))
-		.bg(rgb(background))
-		.child(
-			nsh_core::element::canvas(move || {
-				let mut painter = Painter::new();
-				let unit = width.get() / 160.;
-				for (x, y, w, h, radius, color) in [
-					(0., 0., 34., 80., 0., muted | 0x1c),
-					(34., 0., 126., 80., 0., foreground | 0x05),
-					(5., 23., 24., 10., 2., accent | 0x48),
-					(98., 20., 51., 13., 3., muted | 0x36),
-					(43., 60., 107., 15., 4., foreground | 0x18),
-					(135., 64., 8., 8., 3., accent | 0xff),
-					(9., 10., 18., 2., 1., muted | 0xff),
-					(9., 27., 16., 2., 1., foreground | 0xff),
-					(9., 40., 14., 2., 1., muted | 0xff),
-					(44., 9., 43., 2., 1., foreground | 0xff),
-					(104., 26., 34., 2., 1., foreground | 0xff),
-					(44., 40., 92., 2., 1., foreground | 0xff),
-					(44., 47., 66., 2., 1., muted | 0xff),
-					(48., 66., 47., 2., 1., muted | 0xff),
-				] {
-					let rect = Bounds::new(
-						point(px(x * unit), px(y * 34. / 80.)),
-						size(px(w * unit), px(h * 34. / 80.)),
-					);
-					painter = painter
-						.begin_path()
-						.fill_color(rgba(color))
-						.round_rect(rect, px(radius))
-						.fill();
-				}
-				painter
-			})
-			.w_full()
-			.h_full()
-			.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)),
-		)
 }
 
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -193,6 +45,7 @@ struct Font {
 	family: Option<String>,
 	size: Option<f32>,
 }
+
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 struct Fonts {
@@ -206,49 +59,35 @@ impl Fonts {
 
 	fn save(self) {
 		let value = serde_json::to_string(&self).expect("finite font sizes");
-		preference(FONTS, Some(&value));
-		set_font_scale(self.scale());
-		global::<Self>().set(self);
+
+		settings::preference(FONTS, Some(&value));
+		prelude::set_font_scale(self.scale());
+		prelude::global::<Self>().set(self);
 	}
 }
 
-pub(crate) fn font_family() -> SharedString {
-	global::<Fonts>().with(|v| {
-		v.text
-			.family
-			.as_deref()
-			.filter(|f| !f.is_empty() && *f != ".SystemUIFont")
-			.unwrap_or("system-ui")
-			.to_owned()
-			.into()
-	})
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Dimensions {
+	sidebar: u16,
+	dock: u16,
 }
-pub(crate) fn code_font_family() -> SharedString {
-	global::<Fonts>().with(|v| {
-		v.code.family.as_deref().filter(|f| !f.is_empty()).unwrap_or("PT Mono").to_owned().into()
-	})
-}
-pub(crate) fn code_font_size() -> f32 {
-	global::<Fonts>().with(|v| v.code.size.filter(|s| (8.0..=36.0).contains(s)).unwrap_or(12.5))
+impl Dimensions {
+	fn decode(value: u32) -> Self {
+		Self {
+			sidebar: (value as u16).clamp(160, 480),
+			dock: ((value >> 16) as u16).clamp(120, 480),
+		}
+	}
+
+	fn encode(self) -> u32 {
+		u32::from(self.sidebar) | (u32::from(self.dock) << 16)
+	}
 }
 
-/// NSH scales Markdown spans with the paragraph. Code blocks use their own
-/// point size, while inline code inherits the size of its surrounding text.
-pub(crate) fn code_block_size() -> f32 {
-	code_font_size() / font_scale()
-}
-
-pub(super) fn restore() {
-	let id = preference(THEME, None);
-	let index = PRESETS.iter().position(|p| Some(p.0) == id.as_deref()).unwrap_or(0);
-	global::<Theme>().set(Theme(index));
-	let mut fonts = preference(FONTS, None)
-		.and_then(|s| serde_json::from_str::<Fonts>(&s).ok())
-		.unwrap_or_default();
-	fonts.text.size = fonts.text.size.filter(|s| (9.0..=20.0).contains(s));
-	fonts.code.size = fonts.code.size.filter(|s| (8.0..=36.0).contains(s));
-	set_font_scale(fonts.scale());
-	global::<Fonts>().set(fonts);
+impl Default for Dimensions {
+	fn default() -> Self {
+		Self { sidebar: 240, dock: 240 }
+	}
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -272,7 +111,7 @@ impl FontRole {
 		}
 	}
 
-	fn range(self) -> std::ops::RangeInclusive<f32> {
+	fn range(self) -> RangeInclusive<f32> {
 		match self {
 			Self::Text => 9.0..=20.,
 			Self::Code => 8.0..=36.,
@@ -281,33 +120,101 @@ impl FontRole {
 
 	fn size(self) -> f32 {
 		match self {
-			Self::Text => global::<Fonts>()
+			Self::Text => prelude::global::<Fonts>()
 				.with(|fonts| fonts.text.size.filter(|v| self.range().contains(v)).unwrap_or(12.5)),
 			Self::Code => code_font_size(),
 		}
 	}
 
 	fn update(self, change: impl FnOnce(&mut Font)) {
-		let mut fonts = global::<Fonts>().get_untracked();
+		let mut fonts = prelude::global::<Fonts>().get_untracked();
+
 		change(match self {
 			Self::Text => &mut fonts.text,
 			Self::Code => &mut fonts.code,
 		});
+
 		fonts.save();
 	}
 
 	fn parse(self, text: &str) -> Result<Option<f32>, ()> {
 		let text = text.trim();
+
 		if text.is_empty() {
 			return Ok(None);
 		}
+
 		text.parse::<f32>().ok().filter(|v| self.range().contains(v)).map(Some).ok_or(())
 	}
+}
+
+pub(crate) fn palette() -> &'static Palette {
+	let (_, _, dark, light) = PRESETS[prelude::global::<Theme>().get().0];
+
+	if crate::dark() { dark } else { light }
+}
+
+pub(crate) fn canvas() -> u32 {
+	palette().canvas
+}
+
+pub(crate) fn ink() -> u32 {
+	palette().text
+}
+
+pub(crate) fn muted() -> u32 {
+	palette().text_muted
+}
+
+pub(crate) fn accent() -> u32 {
+	palette().accent
+}
+
+pub(crate) fn accent_fill(alpha: u8) -> u32 {
+	(accent() << 8) | u32::from(alpha)
+}
+
+pub(crate) fn reduced_motion() -> bool {
+	prelude::reduce_motion() || prelude::screen_reader()
+}
+
+pub(crate) fn smooth_wheel() -> bool {
+	prelude::global::<SmoothWheel>().get().0 && !reduced_motion()
+}
+
+pub(crate) fn font_family() -> SharedString {
+	prelude::global::<Fonts>().with(|v| {
+		v.text
+			.family
+			.as_deref()
+			.filter(|f| !f.is_empty() && *f != ".SystemUIFont")
+			.unwrap_or("system-ui")
+			.to_owned()
+			.into()
+	})
+}
+
+pub(crate) fn code_font_family() -> SharedString {
+	prelude::global::<Fonts>().with(|v| {
+		v.code.family.as_deref().filter(|f| !f.is_empty()).unwrap_or("PT Mono").to_owned().into()
+	})
+}
+
+pub(crate) fn code_font_size() -> f32 {
+	prelude::global::<Fonts>()
+		.with(|v| v.code.size.filter(|s| (8.0..=36.0).contains(s)).unwrap_or(12.5))
+}
+
+/// NSH scales Markdown spans with the paragraph. Code blocks use their own
+/// point size, while inline code inherits the size of its surrounding text.
+pub(crate) fn code_block_size() -> f32 {
+	code_font_size() / prelude::font_scale()
 }
 
 // NSH owns pointer and keyboard selection, typeahead, scrolling and focus return.
 pub(crate) fn choices(open: Signal<bool>, trigger: View, width: f32) -> SelectElement {
 	overlay::dismiss_on_dialog(open);
+
 	overlay::select(width)
 		.open(move || Some(open.get()))
 		.on_open_change(move |event: &SelectEvent| {
@@ -325,77 +232,323 @@ pub(crate) fn choices(open: Signal<bool>, trigger: View, width: f32) -> SelectEl
 }
 
 pub(crate) fn choice_label(name: impl Into<String>, checked: bool) -> View {
-	view()
+	prelude::view()
 		.min_w_0()
 		.flex_row()
 		.items_center()
-		.px(px(8.))
-		.min_h(px(26.))
-		.gap(px(6.))
-		.child(body(name.into()).flex_1().truncate())
+		.px(prelude::px(8.))
+		.min_h(prelude::px(26.))
+		.gap(prelude::px(6.))
+		.child(settings::body(name.into()).flex_1().truncate())
 		.when(checked, |v| v.child(crate::icon("confirm", 12., ink)))
+}
+
+pub(super) fn motion() -> View {
+	settings::toggle(
+		"Smooth scrolling",
+		"Animate mouse-wheel scrolling. Trackpad gestures stay direct.",
+		prelude::global::<SmoothWheel>().get().0,
+		true,
+		|on| {
+			settings::preference(SMOOTH, Some(if on { "true" } else { "false" }));
+			prelude::global::<SmoothWheel>().set(SmoothWheel(on));
+		},
+	)
+}
+
+pub(super) fn themes() -> View {
+	let selected = prelude::global::<Theme>();
+
+	settings::group(
+		"Color theme",
+		prelude::dynamic(move || {
+			let active = selected.get().0;
+
+			prelude::view()
+				.w_full()
+				.flex_row()
+				.flex_wrap()
+				.gap_y(prelude::px(8.))
+				.py(prelude::px(8.))
+				.children(PRESETS.iter().enumerate().map(|(index, &(id, name, dark, light))| {
+					let checked = active == index;
+					let colors = if crate::dark() { dark } else { light };
+
+					nsh_base::button()
+						.accessibility_label(format!("Color theme ({name})"))
+						.selected(checked)
+						.cursor_pointer()
+						.rounded(prelude::px(8.))
+						.flex_col()
+						.flex_none()
+						.gap(prelude::px(4.))
+						.px(prelude::px(4.))
+						.py(prelude::px(2.))
+						.w(prelude::relative(0.2))
+						.min_w(prelude::px(96.))
+						.border(prelude::px(1.))
+						.border_color(prelude::rgba(0))
+						.transition_colors()
+						.duration(super::hover_duration)
+						.ease_out()
+						.hover(|s| s.bg(prelude::rgba(super::tint())))
+						.active(|s| s.bg(prelude::rgba(accent_fill(0x30))))
+						.focus_visible(|s| s.border_color(prelude::rgb(accent())))
+						.child(preview(colors, checked))
+						.child(
+							prelude::view()
+								.flex_row()
+								.items_center()
+								.gap(prelude::px(4.))
+								.min_w(prelude::px(0.))
+								.px(prelude::px(3.))
+								.child(
+									settings::body(name)
+										.number_of_lines(1)
+										.line_height(prelude::px(15.))
+										.font_weight(FontWeight::MEDIUM),
+								)
+								.when(checked, |v| {
+									v.child(
+										settings::body("✓")
+											.line_height(prelude::px(15.))
+											.text_color(|| prelude::rgb(accent())),
+									)
+								}),
+						)
+						.on_press(move || {
+							settings::preference(THEME, Some(id));
+
+							selected.set(Theme(index));
+						})
+				}))
+		}),
+	)
+}
+
+pub(super) fn restore() {
+	let id = settings::preference(THEME, None);
+	let index = PRESETS.iter().position(|p| Some(p.0) == id.as_deref()).unwrap_or(0);
+
+	prelude::global::<Theme>().set(Theme(index));
+
+	let mut fonts = settings::preference(FONTS, None)
+		.and_then(|s| serde_json::from_str::<Fonts>(&s).ok())
+		.unwrap_or_default();
+
+	fonts.text.size = fonts.text.size.filter(|s| (9.0..=20.0).contains(s));
+	fonts.code.size = fonts.code.size.filter(|s| (8.0..=36.0).contains(s));
+
+	prelude::set_font_scale(fonts.scale());
+	prelude::global::<Fonts>().set(fonts);
+}
+
+pub(super) fn trigger(label: impl Fn() -> String + 'static, open: Signal<bool>) -> View {
+	prelude::view()
+		.role(AccessibilityRole::Button)
+		.focusable(true)
+		.label(label)
+		.rounded(prelude::px(5.))
+		.min_h(prelude::px(26.))
+		.border(prelude::px(0.5))
+		.border_color(|| prelude::rgba(super::tint()))
+		.px(prelude::px(6.))
+		.cursor_pointer()
+		.items_center()
+		.justify_center()
+		.flex_row()
+		.gap(prelude::px(4.))
+		.transition_colors()
+		.duration(super::hover_duration)
+		.ease_out()
+		.bg(move || prelude::rgba(if open.get() { accent_fill(0x32) } else { super::tint() }))
+		.hover(|s| s.bg(prelude::rgba(accent_fill(0x30))))
+		.focus_visible(|s| s.border_color(prelude::rgb(accent())))
+}
+
+pub(super) fn fonts() -> View {
+	settings::group(
+		"Fonts",
+		// Keep controls mounted so the native picker can restore keyboard focus.
+		settings::divided(vec![
+			font_options(FontRole::Text).into_element(),
+			font_options(FontRole::Code).into_element(),
+			settings::actions()
+				.py(prelude::px(8.))
+				.justify_end()
+				.child(settings::action("Reset fonts", || Fonts::default().save()))
+				.into_element(),
+		]),
+	)
+}
+
+pub(super) fn panels() -> View {
+	let current = prelude::signal(
+		settings::preference(PANELS, None)
+			.and_then(|s| s.parse().ok())
+			.map(Dimensions::decode)
+			.unwrap_or_default(),
+	);
+	let save = move |next: Dimensions| {
+		settings::preference(PANELS, Some(&next.encode().to_string()));
+
+		current.set(next);
+
+		workspace::apply_panel_defaults(next.sidebar, next.dock);
+	};
+
+	settings::group(
+		"Panel layout",
+		prelude::dynamic(move || {
+			let sizes = current.get();
+			let mut rows = Vec::new();
+
+			for (sidebar, title, size, min) in [
+				(true, "Default sidebar width", sizes.sidebar, 160),
+				(false, "Default Dock height", sizes.dock, 120),
+			] {
+				let control = |step: i32, label: &'static str, verb: &'static str| {
+					let value = (i32::from(size) + step).clamp(min, 480) as u16;
+
+					settings::choice_button(label, format!("{verb} {title}"), false, move || {
+						let mut next = sizes;
+
+						if sidebar {
+							next.sidebar = value;
+						} else {
+							next.dock = value;
+						}
+
+						save(next);
+					})
+					.disabled(value == size)
+				};
+
+				rows.push(
+					settings::row(
+						title,
+						format!("{size} px"),
+						settings::actions()
+							.child(control(-24, "−", "Decrease"))
+							.child(control(24, "+", "Increase")),
+					)
+					.into_element(),
+				);
+			}
+
+			rows.push(
+				settings::row(
+					"Reset sizes",
+					"Double-click a panel divider to restore its default size.",
+					settings::action("Reset sizes", move || save(Dimensions::default())),
+				)
+				.into_element(),
+			);
+
+			settings::divided(rows)
+		}),
+	)
+}
+
+// Use the same miniature workspace proportions for all palettes, including at narrow widths.
+fn preview(palette: &Palette, checked: bool) -> View {
+	let (background, foreground, muted, accent) =
+		(palette.canvas, palette.text, palette.text_muted, palette.accent);
+	let width = prelude::signal(108.);
+	let foreground = foreground << 8;
+	let muted = muted << 8;
+	let accent = accent << 8;
+
+	prelude::view()
+		.w_full()
+		.h(prelude::px(36.))
+		.flex_none()
+		.rounded(prelude::px(6.))
+		.overflow_hidden()
+		.border(prelude::px(1.))
+		.border_color(prelude::rgba(if checked { accent | 0xff } else { super::tint() }))
+		.bg(prelude::rgb(background))
+		.child(
+			element::canvas(move || {
+				let mut painter = Painter::new();
+				let unit = width.get() / 160.;
+
+				for (x, y, w, h, radius, color) in [
+					(0., 0., 34., 80., 0., muted | 0x1c),
+					(34., 0., 126., 80., 0., foreground | 0x05),
+					(5., 23., 24., 10., 2., accent | 0x48),
+					(98., 20., 51., 13., 3., muted | 0x36),
+					(43., 60., 107., 15., 4., foreground | 0x18),
+					(135., 64., 8., 8., 3., accent | 0xff),
+					(9., 10., 18., 2., 1., muted | 0xff),
+					(9., 27., 16., 2., 1., foreground | 0xff),
+					(9., 40., 14., 2., 1., muted | 0xff),
+					(44., 9., 43., 2., 1., foreground | 0xff),
+					(104., 26., 34., 2., 1., foreground | 0xff),
+					(44., 40., 92., 2., 1., foreground | 0xff),
+					(44., 47., 66., 2., 1., muted | 0xff),
+					(48., 66., 47., 2., 1., muted | 0xff),
+				] {
+					let rect = Bounds::new(
+						prelude::point(prelude::px(x * unit), prelude::px(y * 34. / 80.)),
+						size(prelude::px(w * unit), prelude::px(h * 34. / 80.)),
+					);
+
+					painter = painter
+						.begin_path()
+						.fill_color(prelude::rgba(color))
+						.round_rect(rect, prelude::px(radius))
+						.fill();
+				}
+
+				painter
+			})
+			.w_full()
+			.h_full()
+			.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width.0)),
+		)
 }
 
 fn popup(open: Signal<bool>, trigger: View, show: impl Fn() -> View + 'static) -> AnyElement {
 	let width = 260.;
+
 	overlay::popover(open)
 		.trigger(trigger)
-		.child(when(
+		.child(prelude::when(
 			move || open.get(),
 			move || {
 				Overlay::Menu
 					.view()
-					.w(px(width))
-					.max_w(|| px((nsh_core::element::window().width.0 - 16.).max(100.)))
-					.p(px(8.))
-					.gap(px(6.))
+					.w(prelude::px(width))
+					.max_w(|| prelude::px((element::window().width.0 - 16.).max(100.)))
+					.p(prelude::px(8.))
+					.gap(prelude::px(6.))
 					.child(show())
 			},
 		))
 		.into_element()
 }
 
-pub(super) fn trigger(label: impl Fn() -> String + 'static, open: Signal<bool>) -> View {
-	view()
-		.role(AccessibilityRole::Button)
-		.focusable(true)
-		.label(label)
-		.rounded(px(5.))
-		.min_h(px(26.))
-		.border(px(0.5))
-		.border_color(|| rgba(super::tint()))
-		.px(px(6.))
-		.cursor_pointer()
-		.items_center()
-		.justify_center()
-		.flex_row()
-		.gap(px(4.))
-		.transition_colors()
-		.duration(super::hover_duration)
-		.ease_out()
-		.bg(move || rgba(if open.get() { accent_fill(0x32) } else { super::tint() }))
-		.hover(|s| s.bg(rgba(accent_fill(0x30))))
-		.focus_visible(|s| s.border_color(rgb(accent())))
-}
-
 fn size_field(role: FontRole) -> AnyElement {
-	let open = signal(false);
+	let open = prelude::signal(false);
 	let label = move || format!("{} pt", role.size());
 	let button = trigger(move || format!("{} size: {}", role.title(), label()), open)
-		.w(|| px(52. * font_scale().max(1.)))
-		.child(dynamic(move || body(label())));
+		.w(|| prelude::px(52. * prelude::font_scale().max(1.)))
+		.child(prelude::dynamic(move || settings::body(label())));
+
 	popup(open, button, move || {
-		let value = signal(role.size().to_string());
-		let invalid = signal(false);
+		let value = prelude::signal(role.size().to_string());
+		let invalid = prelude::signal(false);
 		let apply = move |raw: &str| match role.parse(raw) {
 			Ok(size) => {
 				open.set(false);
+
 				role.update(|font| font.size = size);
 			},
 			Err(()) => invalid.set(true),
 		};
 		let range = role.range();
-		let field = nsh_core::element::input()
+		let field = element::input()
 			.label(format!("{} size in points", role.title()))
 			.auto_focus(true)
 			.auto_correct(false)
@@ -405,29 +558,30 @@ fn size_field(role: FontRole) -> AnyElement {
 				invalid.set(false);
 			})
 			.on_submit(apply)
-			.rounded(px(5.))
-			.bg(rgba(super::tint()))
-			.text_size(px(11.5))
-			.text_color(|| rgb(ink()))
-			.px(px(8.))
-			.h(px(28.));
-		view()
-			.gap(px(6.))
-			.child(body(format!("{} size", role.title())))
+			.rounded(prelude::px(5.))
+			.bg(prelude::rgba(super::tint()))
+			.text_size(prelude::px(11.5))
+			.text_color(|| prelude::rgb(ink()))
+			.px(prelude::px(8.))
+			.h(prelude::px(28.));
+
+		prelude::view()
+			.gap(prelude::px(6.))
+			.child(settings::body(format!("{} size", role.title())))
 			.child(field)
-			.child(dynamic(move || {
+			.child(prelude::dynamic(move || {
 				if invalid.get() {
-					note(format!("Enter {}–{} points.", range.start(), range.end()))
-						.text_color(rgb(palette().status_warning))
+					settings::note(format!("Enter {}–{} points.", range.start(), range.end()))
+						.text_color(prelude::rgb(palette().status_warning))
 				} else {
-					note(format!("{}–{} points", range.start(), range.end()))
+					settings::note(format!("{}–{} points", range.start(), range.end()))
 				}
 			}))
 			.child(
-				actions()
-					.child(action("Use default", move || apply("")))
-					.child(view().flex_1())
-					.child(action("Apply", move || apply(&value.get_untracked()))),
+				settings::actions()
+					.child(settings::action("Use default", move || apply("")))
+					.child(prelude::view().flex_1())
+					.child(settings::action("Apply", move || apply(&value.get_untracked()))),
 			)
 	})
 }
@@ -441,27 +595,30 @@ fn font_options(role: FontRole) -> View {
 	let step = move |label: &'static str, name: &'static str, delta: f32| {
 		let next = move || {
 			let range = role.range();
+
 			(role.size() + delta).clamp(*range.start(), *range.end())
 		};
-		choice_button(label, format!("{name} {title} size"), false, move || {
+
+		settings::choice_button(label, format!("{name} {title} size"), false, move || {
 			role.update(|font| font.size = Some(next()))
 		})
-		.w(px(26.))
-		.px(px(0.))
+		.w(prelude::px(26.))
+		.px(prelude::px(0.))
 		.items_center()
 		.disabled(move || role.size() == next())
 	};
-	row(
+
+	settings::row(
 		title,
 		description,
-		actions()
-			.w(|| px(250. * font_scale().max(1.)))
-			.max_w(relative(1.))
-			.gap(px(8.))
+		settings::actions()
+			.w(|| prelude::px(250. * prelude::font_scale().max(1.)))
+			.max_w(prelude::relative(1.))
+			.gap(prelude::px(8.))
 			.child(family_search(role))
 			.child(
-				actions()
-					.gap(px(4.))
+				settings::actions()
+					.gap(prelude::px(4.))
 					.child(step("−", "Decrease", -0.5))
 					.child(size_field(role))
 					.child(step("+", "Increase", 0.5)),
@@ -469,72 +626,62 @@ fn font_options(role: FontRole) -> View {
 	)
 }
 
-async fn installed_families() -> Result<Vec<String>, String> {
-	run_on_main_thread(|| {
-		let main =
-			objc2::MainThreadMarker::new().ok_or("The macOS font catalog is unavailable.")?;
-		let manager = objc2_app_kit::NSFontManager::sharedFontManager(main);
-		let families = manager.availableFontFamilies();
-		let mut names = (0..families.count())
-			.map(|index| families.objectAtIndex(index).to_string())
-			.filter(|name| !name.is_empty() && !name.starts_with('.'))
-			.collect::<Vec<_>>();
-		names.sort_by_key(|name| name.to_lowercase());
-		names.dedup();
-		Ok(names)
-	})
-	.await
-	.map_err(|e| e.to_string())?
-}
-
 fn family_search(role: FontRole) -> AnyElement {
 	let is_code = role == FontRole::Code;
 	let current = move || if is_code { code_font_family() } else { font_family() };
 	let label = move || format!("{}: {}", role.title(), role.label(&current()));
-	let open = signal(false);
+	let open = prelude::signal(false);
 	let trigger = trigger(label, open)
-		.min_w(px(108.))
+		.min_w(prelude::px(108.))
 		.flex_1()
-		.child(view().min_w_0().flex_1().items_center().child(dynamic(move || {
-			let name = current();
-			// Keep the default marker in the menu and accessible label.
-			let displayed = if is_code { name.to_string() } else { role.label(&name) };
-			body(displayed).truncate()
-		})))
+		.child(prelude::view().min_w_0().flex_1().items_center().child(prelude::dynamic(
+			move || {
+				let name = current();
+				// Keep the default marker in the menu and accessible label.
+				let displayed = if is_code { name.to_string() } else { role.label(&name) };
+
+				settings::body(displayed).truncate()
+			},
+		)))
 		.child(crate::icon("chevron-down", 11., muted));
 	let request = Request::<Vec<String>>::new();
 	let title = if is_code { "Search code fonts" } else { "Search text fonts" };
 	let default = if is_code { "PT Mono" } else { "system-ui" };
 	// A letter can follow Down before the popup's editor has keyboard focus.
 	// NSH delivers these characters only while no text editor or IME is active.
-	let query = signal(String::new());
-	let focused = signal(false);
+	let query = prelude::signal(String::new());
+	let focused = prelude::signal(false);
 	let trigger = trigger.on_focus(move || focused.set(true)).on_blur(move || focused.set(false));
-	let visible = signal(false);
-	nsh_core::prelude::effect(move || {
+	let visible = prelude::signal(false);
+
+	prelude::effect(move || {
 		if open.get() {
 			// Mount with the query from the opening event batch. Once the
 			// field has focus, all edits and selection belong to NSH.
-			nsh_core::prelude::request_animation_frame(move |_| visible.set(true));
+			prelude::request_animation_frame(move |_| visible.set(true));
 		} else {
 			visible.set(false);
 			query.set(String::new());
 		}
 	});
-	nsh_core::prelude::effect(move || {
+
+	prelude::effect(move || {
 		if !focused.get() {
 			return;
 		}
-		let owner = nsh_core::prelude::Owner::current();
-		nsh_core::element::after_render(move || {
+
+		let owner = Owner::current();
+
+		element::after_render(move || {
 			owner.run(move || {
-				nsh_core::prelude::on_key_char(Default::default(), move |text| {
+				prelude::on_key_char(Default::default(), move |text| {
 					open.set(true);
 					query.update(|value| value.push_str(text));
 				});
 			})
 		});
 	});
+
 	choices(open, trigger, 260.)
 		.open(move || Some(visible.get()))
 		.query(move || Some(SharedString::from(query.get())))
@@ -553,123 +700,53 @@ fn family_search(role: FontRole) -> AnyElement {
 		.value(move || SelectValue::from(current()))
 		.items(move || {
 			let Some(families) = request.data.get() else { return Vec::new() };
-			std::iter::once(default.to_owned()).chain(families.into_iter().filter(|name|name != default))
+
+			iter::once(default.to_owned()).chain(families.into_iter().filter(|name|name != default))
 				.map(|name| SelectItem::new(name.clone(),role.label(&name))).collect::<Vec<_>>()
 		})
 		.render_item(move |e:&SelectEntry| choice_label(e.title.to_string(),e.value == current()))
-		.empty(dynamic(move || {
-			if request.data.with(|d| d.is_some()) { view().p(px(8.)).child(note("No matching fonts.")) }
+		.empty(prelude::dynamic(move || {
+			if request.data.with(|d| d.is_some()) { prelude::view().p(prelude::px(8.)).child(settings::note("No matching fonts.")) }
+
 			else { request.feedback() }
 		}))
 		.on_change(move |value:&Option<SharedString>| {
 			let Some(name) = value.as_ref() else { return };
+
 			role.update(|font| font.family = (name.as_ref() != default).then(|| name.to_string()));
 		})
 		.into_element()
 }
 
-pub(super) fn fonts() -> View {
-	group(
-		"Fonts",
-		// Keep controls mounted so the native picker can restore keyboard focus.
-		divided(vec![
-			font_options(FontRole::Text).into_element(),
-			font_options(FontRole::Code).into_element(),
-			actions()
-				.py(px(8.))
-				.justify_end()
-				.child(action("Reset fonts", || Fonts::default().save()))
-				.into_element(),
-		]),
-	)
-}
+async fn installed_families() -> Result<Vec<String>, String> {
+	prelude::run_on_main_thread(|| {
+		let main = MainThreadMarker::new().ok_or("The macOS font catalog is unavailable.")?;
+		let manager = NSFontManager::sharedFontManager(main);
+		let families = manager.availableFontFamilies();
+		let mut names = (0..families.count())
+			.map(|index| families.objectAtIndex(index).to_string())
+			.filter(|name| !name.is_empty() && !name.starts_with('.'))
+			.collect::<Vec<_>>();
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Dimensions {
-	sidebar: u16,
-	dock: u16,
-}
-impl Default for Dimensions {
-	fn default() -> Self {
-		Self { sidebar: 240, dock: 240 }
-	}
-}
-impl Dimensions {
-	fn decode(value: u32) -> Self {
-		Self {
-			sidebar: (value as u16).clamp(160, 480),
-			dock: ((value >> 16) as u16).clamp(120, 480),
-		}
-	}
+		names.sort_by_key(|name| name.to_lowercase());
+		names.dedup();
 
-	fn encode(self) -> u32 {
-		u32::from(self.sidebar) | (u32::from(self.dock) << 16)
-	}
-}
-pub(super) fn panels() -> View {
-	let current = signal(
-		preference(PANELS, None)
-			.and_then(|s| s.parse().ok())
-			.map(Dimensions::decode)
-			.unwrap_or_default(),
-	);
-	let save = move |next: Dimensions| {
-		preference(PANELS, Some(&next.encode().to_string()));
-		current.set(next);
-		crate::workspace::apply_panel_defaults(next.sidebar, next.dock);
-	};
-	group(
-		"Panel layout",
-		dynamic(move || {
-			let sizes = current.get();
-			let mut rows = Vec::new();
-			for (sidebar, title, size, min) in [
-				(true, "Default sidebar width", sizes.sidebar, 160),
-				(false, "Default Dock height", sizes.dock, 120),
-			] {
-				let control = |step: i32, label: &'static str, verb: &'static str| {
-					let value = (i32::from(size) + step).clamp(min, 480) as u16;
-					choice_button(label, format!("{verb} {title}"), false, move || {
-						let mut next = sizes;
-						if sidebar {
-							next.sidebar = value;
-						} else {
-							next.dock = value;
-						}
-						save(next);
-					})
-					.disabled(value == size)
-				};
-				rows.push(
-					row(
-						title,
-						format!("{size} px"),
-						actions()
-							.child(control(-24, "−", "Decrease"))
-							.child(control(24, "+", "Increase")),
-					)
-					.into_element(),
-				);
-			}
-			rows.push(
-				row(
-					"Reset sizes",
-					"Double-click a panel divider to restore its default size.",
-					action("Reset sizes", move || save(Dimensions::default())),
-				)
-				.into_element(),
-			);
-			divided(rows)
-		}),
-	)
+		Ok(names)
+	})
+	.await
+	.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{Dimensions, Fonts, PRESETS, rgb, rgba};
+	use nsh_core::prelude;
+
+	use crate::settings::appearance::{Dimensions, Fonts, PRESETS};
+
 	#[test]
 	fn saved_panel_dimensions_preserve_the_original_packed_format() {
 		let sizes = Dimensions { sidebar: 180, dock: 408 };
+
 		assert_eq!(Dimensions::decode(sizes.encode()), sizes);
 		assert_eq!(Dimensions::decode(0), Dimensions { sidebar: 160, dock: 120 });
 		assert_eq!(Dimensions::decode(u32::MAX), Dimensions { sidebar: 480, dock: 480 });
@@ -677,20 +754,26 @@ mod tests {
 	#[test]
 	fn themes_retain_distinct_saved_names() {
 		let ids = PRESETS.iter().map(|entry| entry.0).collect::<std::collections::BTreeSet<_>>();
+
 		assert_eq!(ids.len(), 14);
 	}
 	#[test]
 	fn user_messages_keep_readable_ink_in_every_theme() {
 		for &(id, _, dark, light) in &PRESETS {
 			for p in [dark, light] {
-				let fill = rgba(p.message_material);
+				let fill = prelude::rgba(p.message_material);
+
 				assert!((1..255).contains(&(p.message_material & 0xff)));
-				let canvas = rgb(p.canvas);
-				for desktop in [rgb(0), rgb(0xffffff), canvas] {
+
+				let canvas = prelude::rgb(p.canvas);
+
+				for desktop in [prelude::rgb(0), prelude::rgb(0xffffff), canvas] {
 					let tint = f32::from(crate::settings::WindowTint::default().0) / 100.;
 					let window = desktop.blend(canvas.alpha(tint));
 					let background = window.blend(fill);
-					let contrast = rgb(p.text).to_hsla().contrast_ratio(background.to_hsla());
+					let contrast =
+						prelude::rgb(p.text).to_hsla().contrast_ratio(background.to_hsla());
+
 					assert!(contrast >= 4.5, "{id} message contrast was {contrast}");
 				}
 			}
@@ -700,6 +783,7 @@ mod tests {
 	fn legacy_text_size_is_independent_of_code_font() {
 		let fonts = serde_json::from_str::<Fonts>(r#"{"text":{"family":"Georgia","size":18.5}}"#)
 			.expect("legacy setting");
+
 		assert_eq!(fonts.scale(), Some(18.5 / 12.5));
 		assert!(fonts.code.size.is_none());
 	}

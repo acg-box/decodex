@@ -6,32 +6,88 @@ use std::{
 	path::{Component, Path, PathBuf},
 };
 
+use libc::{O_NOFOLLOW, O_NONBLOCK};
 use nsh_core::{
 	element::ComponentBuilder,
 	prelude::{
-		AccessibilityRole, AccessibilityState, Accessible, Element, FluentBuilder, FontWeight,
-		Interactive, ParentElement, Signal, Styled, View, blocking, computed, deg, dynamic,
-		open_url, px, resource, reveal_path, signal, spawn, view, when,
+		self, AccessibilityRole, AccessibilityState, Accessible as _, Element as _,
+		FluentBuilder as _, FontWeight, Interactive as _, ParentElement as _, Signal, Styled as _,
+		View,
 	},
 };
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-	Client,
-	work::{action, actions, body, note, viewer},
+	Client, motion, overlay, settings, timeline,
+	work::{self, assessment, viewer},
+	workspace,
 };
+
+/// Markdown links share one in-place preview within their own answer.
+#[derive(Clone, Copy)]
+pub(crate) struct Reader(Signal<Option<PathBuf>>);
+impl Reader {
+	pub(crate) fn new() -> Self {
+		Self(prelude::signal(None))
+	}
+
+	pub(crate) fn show(self, path: &Path) -> bool {
+		if !document(path) || !path.is_absolute() {
+			return false;
+		}
+
+		self.0.set(Some(path.to_owned()));
+
+		true
+	}
+
+	pub(crate) fn inline(self) -> View {
+		prelude::view().min_w_0().child(prelude::dynamic(move || {
+			let file = self.0.get()?;
+
+			Some(
+				prelude::view()
+					.min_w_0()
+					.pt(prelude::px(8.))
+					.gap(prelude::px(3.))
+					.child(
+						prelude::view()
+							.flex_row()
+							.items_center()
+							.gap(prelude::px(6.))
+							.child(
+								super::heading(document_name(&file, None, false))
+									.flex_1()
+									.min_w_0()
+									.truncate(),
+							)
+							.child(workspace::tile(
+								"close",
+								"Close document",
+								|| false,
+								move || self.0.set(None),
+							)),
+					)
+					.child(preview(file, None)),
+			)
+		}))
+	}
+}
 
 // A chat can cite several files. Keep the exact path and its actions one
 // disclosure away, without reading or resolving anything on expansion.
 pub(super) fn citations(client: Client, paths: &[PathBuf]) -> View {
-	view().min_w_0().gap(px(1.)).child(super::heading("Cited files").px(px(5.))).children(
-		paths.iter().map(|path| {
+	prelude::view()
+		.min_w_0()
+		.gap(prelude::px(1.))
+		.child(super::heading("Cited files").px(prelude::px(5.)))
+		.children(paths.iter().map(|path| {
 			let full = path.to_string_lossy().into_owned();
 			let title = path
 				.file_name()
 				.map(|s| s.to_string_lossy())
 				.unwrap_or_else(|| path.to_string_lossy());
-			let open = signal(false);
+			let open = prelude::signal(false);
 			let display = if paths.iter().any(|p| p != path && p.file_name() == path.file_name()) {
 				match path.parent().and_then(Path::file_name) {
 					Some(parent) => format!("{title} ({})", parent.to_string_lossy()),
@@ -41,13 +97,13 @@ pub(super) fn citations(client: Client, paths: &[PathBuf]) -> View {
 				title.into_owned()
 			};
 
-			view()
+			prelude::view()
 				.min_w_0()
 				.child(
-					view()
+					prelude::view()
 						.role(AccessibilityRole::Button)
 						.label(format!("{display} ({full})"))
-						.tooltip(crate::overlay::hint(full.clone()))
+						.tooltip(overlay::hint(full.clone()))
 						.accessibility_state(move || AccessibilityState {
 							expanded: Some(open.get()),
 							..Default::default()
@@ -56,49 +112,52 @@ pub(super) fn citations(client: Client, paths: &[PathBuf]) -> View {
 						.cursor_pointer()
 						.flex_row()
 						.items_center()
-						.gap(px(7.))
-						.px(px(5.))
-						.min_h(px(28.))
-						.rounded(px(6.))
-						.hover(|v| v.bg(nsh_core::prelude::rgba(crate::settings::tint())))
-						.focus_visible(|v| {
-							v.bg(nsh_core::prelude::rgba(crate::settings::accent_fill(0x32)))
-						})
+						.gap(prelude::px(7.))
+						.px(prelude::px(5.))
+						.min_h(prelude::px(28.))
+						.rounded(prelude::px(6.))
+						.hover(|v| v.bg(prelude::rgba(settings::tint())))
+						.focus_visible(|v| v.bg(prelude::rgba(settings::accent_fill(0x32))))
 						.on_press(move || open.update(|v| *v = !*v))
 						.child(crate::icon("document", 14., crate::settings::muted))
-						.child(body(display).flex_1().min_w_0().truncate())
+						.child(work::body(display).flex_1().min_w_0().truncate())
 						.child(
-							view()
-								.size(px(12.))
+							prelude::view()
+								.size(prelude::px(12.))
 								.items_center()
 								.justify_center()
 								.transition_transform()
 								.ease_out()
-								.duration(|| {
-									if crate::settings::reduced_motion() { 0. } else { 180_f32 }
-								})
-								.rotate(move || deg(if open.get() { 0. } else { -90. }))
+								.duration(|| if settings::reduced_motion() { 0. } else { 180_f32 })
+								.rotate(move || prelude::deg(if open.get() { 0. } else { -90. }))
 								.child(crate::icon("chevron-down", 11., crate::settings::muted)),
 						),
 				)
-				.child(crate::motion::disclosure(computed(move || open.get()), None, move || {
-					view().px(px(5.)).pb(px(6.)).child(reference(client, &full, None))
+				.child(motion::disclosure(prelude::computed(move || open.get()), None, move || {
+					prelude::view()
+						.px(prelude::px(5.))
+						.pb(prelude::px(6.))
+						.child(reference(client, &full, None))
 				}))
-		}),
-	)
+		}))
 }
 
 pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -> View {
-	let panel = view()
-		.gap(px(5.))
-		.child(note(format!("Reference: {reference}")).selectable(true))
-		.when_some(digest, |v, hash| v.child(note(format!("SHA-256: {hash}")).selectable(true)));
+	let panel = prelude::view()
+		.gap(prelude::px(5.))
+		.child(work::note(format!("Reference: {reference}")).selectable(true))
+		.when_some(digest, |v, hash| {
+			v.child(work::note(format!("SHA-256: {hash}")).selectable(true))
+		});
+
 	if reference.starts_with("https://") || reference.starts_with("http://") {
 		let url = reference.to_owned();
-		return panel.child(actions().child(action("Open link", move || {
+
+		return panel.child(work::actions().child(work::action("Open link", move || {
 			let url = url.clone();
-			spawn(async move {
-				if !open_url(url).await {
+
+			prelude::spawn(async move {
+				if !prelude::open_url(url).await {
 					client.error("The link could not be opened.".into());
 				}
 			});
@@ -106,12 +165,120 @@ pub(super) fn reference(client: Client, reference: &str, digest: Option<&str>) -
 	}
 
 	let Some(file) = local_path(reference) else { return panel };
+
 	panel.child(file_actions(client, file, digest))
+}
+
+/// All report previews stay at the link that opened them.
+pub(super) fn delivery(client: Client, path: &str, hash: &str, draft: Option<&str>) -> View {
+	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
+	let name = document_name(&file, draft, true);
+
+	if !document(&file) {
+		return prelude::view()
+			.gap(prelude::px(5.))
+			.child(work::body(name).selectable(true))
+			.child(file_actions(client, file, Some(hash)));
+	}
+
+	let hash = hash.to_owned();
+	let expanded = prelude::signal(false);
+	let open = prelude::computed(move || expanded.get());
+
+	prelude::view()
+		.min_w_0()
+		.child(
+			work::actions().child(
+				super::control(format!("Read {name} in Decodex"), move || {
+					expanded.update(|x| *x = !*x)
+				})
+				.expanded(move || Some(open.get()))
+				.min_w_0()
+				.max_w(prelude::relative(1.))
+				.flex_row()
+				.items_center()
+				.gap(prelude::px(6.))
+				.child(timeline::arrow(open))
+				.child(work::body(name).font_weight(FontWeight::MEDIUM).min_w_0().truncate()),
+			),
+		)
+		.child(motion::disclosure(open, None, move || preview(file.clone(), Some(hash.clone()))))
+}
+
+pub(super) fn attachment(
+	client: Client,
+	path: &str,
+	hash: &str,
+	name: &str,
+	author: Option<&str>,
+) -> View {
+	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
+	let header = prelude::view()
+		.min_w_0()
+		.flex_row()
+		.items_center()
+		.gap(prelude::px(8.))
+		.child(super::heading(name).min_w_0().truncate().tooltip(overlay::hint(name.to_owned())))
+		.when_some(author, |v, author| {
+			v.child(
+				work::note(author)
+					.min_w_0()
+					.truncate()
+					.tooltip(overlay::hint(format!("Matches the original from {author}"))),
+			)
+		});
+	let content = if document(&file) {
+		preview(file, Some(hash.to_owned()))
+	} else {
+		file_actions(client, file, Some(hash))
+	};
+
+	prelude::view().min_w_0().gap(prelude::px(3.)).child(header).child(content)
+}
+
+pub(super) fn artifact(
+	client: Client,
+	path: &str,
+	hash: &str,
+	ids: String,
+	draft: Option<&str>,
+) -> View {
+	let Some(file) = local_path(path) else {
+		return reference(client, path, Some(hash))
+			.child(assessment::identities("Source details", ids));
+	};
+	let title = document_name(&file, draft, true);
+
+	prelude::view()
+		.gap(prelude::px(4.))
+		.child(work::body(title).selectable(true))
+		.child(file_actions(client, file, Some(hash)))
+		.child(assessment::identities(
+			"Source details",
+			format!("{ids}\nFile: {path}\nSHA-256: {hash}"),
+		))
+}
+
+/// Markdown links and Work use the same viewer allowlist. Opening a link is an explicit action.
+pub(crate) async fn open_file(path: PathBuf) -> bool {
+	if !path.is_absolute() {
+		return false;
+	}
+	if viewer::action(&path).is_some() {
+		let target = path.clone();
+
+		if prelude::blocking(move || viewer::open(&target)).await.unwrap_or(false) {
+			return true;
+		}
+	}
+
+	prelude::reveal_path(path).await.is_ok()
 }
 
 fn local_path(reference: &str) -> Option<PathBuf> {
 	// Work artifact paths are stored as filesystem paths, not URL-encoded links.
 	let file = PathBuf::from(reference);
+
 	(file.is_absolute()
 		&& !reference.starts_with("//")
 		&& !reference.chars().any(char::is_control)
@@ -142,154 +309,73 @@ fn document_name(file: &Path, draft: Option<&str>, versioned: bool) -> String {
 		folder.filter(|s| {
 			let id = s.strip_prefix("chat-").unwrap_or(s);
 			let generated = id.len() >= 24 && id.bytes().all(|b| b.is_ascii_hexdigit());
+
 			!versioned && !generated
 		})
 	});
+
 	match scope.filter(|s| !s.is_empty() && *s != name) {
 		Some(scope) => format!("{name} ({scope})"),
 		None => name.into_owned(),
 	}
 }
 
-/// All report previews stay at the link that opened them.
-pub(super) fn delivery(client: Client, path: &str, hash: &str, draft: Option<&str>) -> View {
-	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
-	let name = document_name(&file, draft, true);
-	if !document(&file) {
-		return view().gap(px(5.)).child(body(name).selectable(true)).child(file_actions(
-			client,
-			file,
-			Some(hash),
-		));
-	}
-	let hash = hash.to_owned();
-	let expanded = signal(false);
-	let open = computed(move || expanded.get());
-	view()
-		.min_w_0()
-		.child(
-			actions().child(
-				super::control(format!("Read {name} in Decodex"), move || {
-					expanded.update(|x| *x = !*x)
-				})
-				.expanded(move || Some(open.get()))
-				.min_w_0()
-				.max_w(nsh_core::prelude::relative(1.))
-				.flex_row()
-				.items_center()
-				.gap(px(6.))
-				.child(crate::timeline::arrow(open))
-				.child(body(name).font_weight(FontWeight::MEDIUM).min_w_0().truncate()),
-			),
-		)
-		.child(crate::motion::disclosure(open, None, move || {
-			preview(file.clone(), Some(hash.clone()))
-		}))
-}
-
-pub(super) fn attachment(
-	client: Client,
-	path: &str,
-	hash: &str,
-	name: &str,
-	author: Option<&str>,
-) -> View {
-	let Some(file) = local_path(path) else { return reference(client, path, Some(hash)) };
-	let header = view()
-		.min_w_0()
-		.flex_row()
-		.items_center()
-		.gap(px(8.))
-		.child(
-			super::heading(name)
-				.min_w_0()
-				.truncate()
-				.tooltip(crate::overlay::hint(name.to_owned())),
-		)
-		.when_some(author, |v, author| {
-			v.child(
-				note(author)
-					.min_w_0()
-					.truncate()
-					.tooltip(crate::overlay::hint(format!("Matches the original from {author}"))),
-			)
-		});
-	let content = if document(&file) {
-		preview(file, Some(hash.to_owned()))
-	} else {
-		file_actions(client, file, Some(hash))
-	};
-	view().min_w_0().gap(px(3.)).child(header).child(content)
-}
-
-pub(super) fn artifact(
-	client: Client,
-	path: &str,
-	hash: &str,
-	ids: String,
-	draft: Option<&str>,
-) -> View {
-	let Some(file) = local_path(path) else {
-		return reference(client, path, Some(hash))
-			.child(super::assessment::identities("Source details", ids));
-	};
-	let title = document_name(&file, draft, true);
-	view()
-		.gap(px(4.))
-		.child(body(title).selectable(true))
-		.child(file_actions(client, file, Some(hash)))
-		.child(super::assessment::identities(
-			"Source details",
-			format!("{ids}\nFile: {path}\nSHA-256: {hash}"),
-		))
-}
-
 fn file_actions(client: Client, file: PathBuf, digest: Option<&str>) -> View {
 	if document(&file) {
 		let digest = digest.map(str::to_owned);
+
 		return super::disclosure("Read in Decodex", false, move || {
 			preview(file.clone(), digest.clone())
 		});
 	}
+
 	let reveal = file.clone();
-	let finder = action("Show in Finder", move || {
+	let finder = work::action("Show in Finder", move || {
 		let path = reveal.clone();
-		spawn(async move {
-			if reveal_path(path).await.is_err() {
+
+		prelude::spawn(async move {
+			if prelude::reveal_path(path).await.is_err() {
 				client.error("Finder could not locate this file. Check its path.".into());
 			}
 		});
 	});
-	let panel = view().gap(px(4.));
-	let mut buttons = actions().child(finder);
+	let panel = prelude::view().gap(prelude::px(4.));
+	let mut buttons = work::actions().child(finder);
 	let Some(verb) = viewer::action(&file) else { return panel.child(buttons) };
-	let confirm = signal(false);
+	let confirm = prelude::signal(false);
 	let versioned = digest.is_some();
-	buttons = buttons.child(action(verb, move || confirm.set(true)));
-	panel.child(buttons).child(when(confirm, move || {
+
+	buttons = buttons.child(work::action(verb, move || confirm.set(true)));
+
+	panel.child(buttons).child(prelude::when(confirm, move || {
 		let file = file.clone();
-		view()
-			.gap(px(4.))
+
+		prelude::view()
+			.gap(prelude::px(4.))
 			.child(
-				note(format!("Open this file on your Mac?\n{}", file.display())).selectable(true),
+				work::note(format!("Open this file on your Mac?\n{}", file.display()))
+					.selectable(true),
 			)
 			.when(versioned, |v| {
-				v.child(note("The viewer opens the current file. Its content may have changed."))
+				v.child(work::note(
+					"The viewer opens the current file. Its content may have changed.",
+				))
 			})
-			.child(actions().child(action("Cancel", move || confirm.set(false))).child(action(
-				"Open in viewer",
-				move || {
+			.child(work::actions().child(work::action("Cancel", move || confirm.set(false))).child(
+				work::action("Open in viewer", move || {
 					confirm.set(false);
+
 					let path = file.clone();
-					spawn(async move {
+
+					prelude::spawn(async move {
 						if !open_file(path).await {
 							client.error(
 								"Cannot open this file. Check its path and permissions.".into(),
 							);
 						}
 					});
-				},
-			)))
+				}),
+			))
 	}))
 }
 
@@ -300,129 +386,81 @@ fn document(path: &Path) -> bool {
 		})
 }
 
-/// Markdown links and Work use the same viewer allowlist. Opening a link is an explicit action.
-pub(crate) async fn open_file(path: PathBuf) -> bool {
-	if !path.is_absolute() {
-		return false;
-	}
-	if viewer::action(&path).is_some() {
-		let target = path.clone();
-		if blocking(move || viewer::open(&target)).await.unwrap_or(false) {
-			return true;
-		}
-	}
-	reveal_path(path).await.is_ok()
-}
-
-/// Markdown links share one in-place preview within their own answer.
-#[derive(Clone, Copy)]
-pub(crate) struct Reader(Signal<Option<PathBuf>>);
-
-impl Reader {
-	pub(crate) fn new() -> Self {
-		Self(signal(None))
-	}
-
-	pub(crate) fn show(self, path: &Path) -> bool {
-		if !document(path) || !path.is_absolute() {
-			return false;
-		}
-		self.0.set(Some(path.to_owned()));
-		true
-	}
-
-	pub(crate) fn inline(self) -> View {
-		view().min_w_0().child(dynamic(move || {
-			let file = self.0.get()?;
-			Some(
-				view()
-					.min_w_0()
-					.pt(px(8.))
-					.gap(px(3.))
-					.child(
-						view()
-							.flex_row()
-							.items_center()
-							.gap(px(6.))
-							.child(
-								super::heading(document_name(&file, None, false))
-									.flex_1()
-									.min_w_0()
-									.truncate(),
-							)
-							.child(crate::workspace::tile(
-								"close",
-								"Close document",
-								|| false,
-								move || self.0.set(None),
-							)),
-					)
-					.child(preview(file, None)),
-			)
-		}))
-	}
-}
-
 fn preview(file: PathBuf, digest: Option<String>) -> View {
 	let plain = file.extension().is_some_and(|s| s.eq_ignore_ascii_case("txt"));
 	let path = file.clone();
-	let preview = resource(
+	let preview = prelude::resource(
 		|| Some(()),
 		move |(), _| {
 			let file = path.clone();
 			let digest = digest.clone();
+
 			async move {
-				blocking(move || read_document(&file, digest.as_deref()))
+				prelude::blocking(move || read_document(&file, digest.as_deref()))
 					.await
 					.map_err(|_| "The reader was interrupted. Try again.")?
 			}
 		},
 	);
-	let failed = signal(false);
-	view()
+	let failed = prelude::signal(false);
+
+	prelude::view()
 		.min_w_0()
 		.group_named("document")
-		.child(dynamic(move || {
+		.child(prelude::dynamic(move || {
 			if let Some(error) = preview.error() {
-				return view()
+				return prelude::view()
 					.min_w_0()
-					.child(note(error).role(AccessibilityRole::Alert).selectable(true))
-					.child(actions().child(action("Try again", move || preview.refetch())));
+					.child(work::note(error).role(AccessibilityRole::Alert).selectable(true))
+					.child(
+						work::actions().child(work::action("Try again", move || preview.refetch())),
+					);
 			}
+
 			preview.with(|value| {
-				let mut article = view().test_id("document-content").min_w_0().pr(px(28.));
-				let Some(text) = value else { return article.child(note("Opening document…")) };
-				let content = if text.trim().is_empty() {
-					view().child(note("This document is empty."))
-				} else if plain {
-					view().min_w_0().child(body(text).selectable(true))
-				} else {
-					view().min_w_0().child(crate::timeline::response(text))
+				let mut article =
+					prelude::view().test_id("document-content").min_w_0().pr(prelude::px(28.));
+				let Some(text) = value else {
+					return article.child(work::note("Opening document…"));
 				};
-				if text.len() > 2400 || text.lines().take(17).count() > 16 {
-					article = article.child(crate::motion::scroll().max_h(px(360.)).child(content));
+				let content = if text.trim().is_empty() {
+					prelude::view().child(work::note("This document is empty."))
+				} else if plain {
+					prelude::view().min_w_0().child(work::body(text).selectable(true))
+				} else {
+					prelude::view().min_w_0().child(timeline::response(text))
+				};
+
+				if text.len() > 2_400 || text.lines().take(17).count() > 16 {
+					article =
+						article.child(motion::scroll().max_h(prelude::px(360.)).child(content));
 				} else {
 					article = article.child(content);
 				}
+
 				article
 			})
 		}))
-		.child(when(move || failed.get(), || note("Finder could not locate this file.")))
+		.child(prelude::when(
+			move || failed.get(),
+			|| work::note("Finder could not locate this file."),
+		))
 		.child(
 			super::control("Show in Finder", move || {
 				let file = file.clone();
-				spawn(async move {
-					failed.set(reveal_path(file).await.is_err());
+
+				prelude::spawn(async move {
+					failed.set(prelude::reveal_path(file).await.is_err());
 				});
 			})
 			.absolute()
-			.right(px(0.))
-			.top(px(0.))
-			.min_h(px(24.))
-			.size(px(24.))
-			.p(px(0.))
+			.right(prelude::px(0.))
+			.top(prelude::px(0.))
+			.min_h(prelude::px(24.))
+			.size(prelude::px(24.))
+			.p(prelude::px(0.))
 			.items_center()
-			.tooltip(crate::overlay::hint("Show in Finder"))
+			.tooltip(overlay::hint("Show in Finder"))
 			.opacity(0.)
 			.group_hover_named("document", |s| s.opacity(1.))
 			.focus_visible(|s| s.opacity(1.))
@@ -432,68 +470,92 @@ fn preview(file: PathBuf, digest: Option<String>) -> View {
 
 fn read_document(path: &Path, digest: Option<&str>) -> Result<String, &'static str> {
 	const LIMIT: u64 = 2 << 20;
+
 	let unavailable = "Cannot read this document. Check its location and permissions.";
 	let file = File::options()
 		.read(true)
-		.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+		.custom_flags(O_NOFOLLOW | O_NONBLOCK)
 		.open(path)
 		.map_err(|_| unavailable)?;
 	let metadata = file.metadata().map_err(|_| unavailable)?;
+
 	if !metadata.is_file() {
 		return Err(unavailable);
 	}
 	if metadata.len() > LIMIT {
 		return Err("This document exceeds 2 MB. Use Show in Finder.");
 	}
+
 	let mut bytes = Vec::with_capacity(metadata.len() as usize);
+
 	file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|_| unavailable)?;
+
 	if bytes.len() as u64 > LIMIT {
 		return Err("This document exceeds 2 MB. Use Show in Finder.");
 	}
+
 	if let Some(expected) = digest {
 		let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+
 		if !expected.eq_ignore_ascii_case(&actual) {
 			return Err("The file has changed. Ask the owner for the recorded version.");
 		}
 	}
+
 	String::from_utf8(bytes).map_err(|_| "This document is not UTF-8 text. Use Show in Finder.")
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{document, document_name, read_document};
+	use std::{fs, path::Path};
+
+	use crate::work::files::{self};
 
 	#[test]
 	fn same_name_documents_identify_the_folder_or_reviewed_draft() {
-		use std::path::Path;
-		let name = |p: &str| document_name(Path::new(p), None, false);
+		let name = |p: &str| files::document_name(Path::new(p), None, false);
+
 		assert_eq!(name("/trip/east/route.md"), "route.md (east)");
 		assert_eq!(name("/trip/west/route.md"), "route.md (west)");
 		assert_eq!(name("/trip/chat-1234567890abcdef12345678/route.md"), "route.md");
+
 		let export = Path::new("/exports/revision/route.md");
-		assert_eq!(document_name(export, Some("Garden"), true), "route.md (Garden)");
-		assert_eq!(document_name(export, None, true), "route.md");
+
+		assert_eq!(files::document_name(export, Some("Garden"), true), "route.md (Garden)");
+		assert_eq!(files::document_name(export, None, true), "route.md");
+
 		let nested = Path::new("/exports").join("a".repeat(66)).join("east/route.md");
-		assert_eq!(document_name(&nested, Some("Guide"), true), "east/route.md (Guide)");
+
+		assert_eq!(files::document_name(&nested, Some("Guide"), true), "east/route.md (Guide)");
 	}
 
 	#[test]
 	fn the_reader_preserves_text_and_checks_the_size_before_rendering() -> std::io::Result<()> {
 		let folder = tempfile::tempdir()?;
 		let file = folder.path().join("Field notes.TXT");
-		assert!(document(&file));
-		assert!(document(&file.with_extension("Markdown")));
-		assert!(!document(&file.with_extension("html")));
-		assert!(!document(std::path::Path::new("draft.md")));
+
+		assert!(files::document(&file));
+		assert!(files::document(&file.with_extension("Markdown")));
+		assert!(!files::document(&file.with_extension("html")));
+		assert!(!files::document(std::path::Path::new("draft.md")));
+
 		let text = "# Details\nCafé 地图";
 		let digest = "3B549A7AF94FBBDB065906574F9CB15F10B7099302653FFD46C211C877E69627";
-		assert!(read_document(&file, None).is_err());
-		std::fs::write(&file, text)?;
-		assert_eq!(read_document(&file, Some(digest)).as_deref(), Ok(text));
-		std::fs::write(&file, [0xff])?;
-		assert!(read_document(&file, None).unwrap_err().contains("UTF-8"));
+
+		assert!(files::read_document(&file, None).is_err());
+
+		fs::write(&file, text)?;
+
+		assert_eq!(files::read_document(&file, Some(digest)).as_deref(), Ok(text));
+
+		fs::write(&file, [0xff])?;
+
+		assert!(files::read_document(&file, None).unwrap_err().contains("UTF-8"));
+
 		std::fs::File::create(&file)?.set_len((2 << 20) + 1)?;
-		assert!(read_document(&file, None).unwrap_err().contains("2 MB"));
+
+		assert!(files::read_document(&file, None).unwrap_err().contains("2 MB"));
+
 		Ok(())
 	}
 
@@ -501,12 +563,18 @@ mod tests {
 	fn stale_and_linked_reports_cannot_replace_recorded_evidence() -> std::io::Result<()> {
 		let directory = tempfile::tempdir()?;
 		let path = directory.path().join("budget.md");
-		std::fs::write(&path, "Attendance: 60")?;
-		assert_eq!(read_document(&path, None).as_deref(), Ok("Attendance: 60"));
-		assert!(read_document(&path, Some("not-the-recorded-version")).is_err());
+
+		fs::write(&path, "Attendance: 60")?;
+
+		assert_eq!(files::read_document(&path, None).as_deref(), Ok("Attendance: 60"));
+		assert!(files::read_document(&path, Some("not-the-recorded-version")).is_err());
+
 		let link = directory.path().join("other.md");
+
 		std::os::unix::fs::symlink(path, &link)?;
-		assert!(read_document(&link, None).is_err());
+
+		assert!(files::read_document(&link, None).is_err());
+
 		Ok(())
 	}
 }

@@ -86,18 +86,24 @@ fn official_download_explicit_retry_offline_reuse_and_reinstall() {
 	for relative in ["bin/codex-exec-server", "bin/codex-code-mode-host", "codex-path/rg"] {
 		let helper = paths.root.join(relative);
 		let original = temporary.path().join("saved-helper");
+
 		fs::rename(&helper, &original).unwrap();
 		fs::copy("/usr/bin/true", &helper).unwrap();
+
 		assert!(store.installed(&lock).is_err(), "reject another signer for {relative}");
+
 		fs::rename(&original, &helper).unwrap();
 	}
 
 	// The same publisher can sign different executables.
 	let host = paths.root.join("bin/codex-code-mode-host");
 	let original = temporary.path().join("saved-code-host");
+
 	fs::rename(&host, &original).unwrap();
 	fs::copy(paths.root.join("bin/codex-exec-server"), &host).unwrap();
+
 	assert!(store.installed(&lock).is_err(), "reject a different OpenAI helper");
+
 	fs::rename(&original, &host).unwrap();
 
 	let previous = paths.root.with_file_name("previous-version");

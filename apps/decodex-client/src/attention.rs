@@ -1,10 +1,17 @@
 //! Local navigation only. Native forms and the Work detail view still own every response.
-use crate::Client;
+use serde_json::Value;
+
+use crate::{
+	Client, requests,
+	work::{self, overview, overview::plans, reply},
+	workspace,
+};
+use decodex_core::work::WORK_PAGE_SIZE;
 use decodex_protocol::{
-	AgentPendingEventDto, AgentSnapshotDto, AgentWorkItemDto,
+	AgentDispatchStateDto, AgentPendingEventDto, AgentSnapshotDto, AgentWorkItemDto,
+	AgentWorkStatusDto,
 	work::{WorkNotice, WorkNoticeKind, WorkScope},
 };
-use serde_json::json;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Request {
@@ -15,7 +22,6 @@ pub(crate) enum Request {
 	Decision,
 	Question,
 }
-
 impl Request {
 	pub(crate) fn event(event: &AgentPendingEventDto) -> Option<Self> {
 		match event.event_kind.as_str() {
@@ -51,19 +57,6 @@ impl Request {
 	}
 }
 
-// The original form and the list use the same target. Choose blocking
-// requests first and preserve arrival order within each priority.
-pub(crate) fn first<'a>(
-	s: &'a AgentSnapshotDto,
-	chat: &str,
-) -> Option<(&'a AgentPendingEventDto, Request)> {
-	s.pending_events
-		.iter()
-		.filter(|e| e.work_item_id == chat)
-		.filter_map(|e| Some((e, Request::event(e)?)))
-		.min_by_key(|(_, kind)| kind.optional())
-}
-
 #[derive(Clone, PartialEq)]
 pub(crate) struct Prompt {
 	pub chat: String,
@@ -74,23 +67,23 @@ pub(crate) struct Prompt {
 	pub key: String,
 	pub live: bool,
 }
-
 impl Prompt {
 	fn new(
 		item: &AgentWorkItemDto,
 		s: &AgentSnapshotDto,
 		kind: Request,
-		id: serde_json::Value,
+		id: Value,
 		live: bool,
 	) -> Self {
-		let scope = crate::work::overview::scope(s, Some(&item.id), None);
+		let scope = overview::scope(s, Some(&item.id), None);
+
 		Self {
 			chat: item.id.clone(),
 			project: scope
 				.project_id()
 				.and_then(|id| s.projects.iter().find(|p| p.id == id).map(|p| p.name.clone())),
 			scope,
-			title: crate::work::actor_title(s, item).to_owned(),
+			title: work::actor_title(s, item).to_owned(),
 			kind,
 			live,
 			key: key(&item.id, item.codex_thread_id.as_deref(), id),
@@ -104,6 +97,7 @@ impl Prompt {
 		{
 			return format!("{project} / {}", self.title);
 		}
+
 		self.title.clone()
 	}
 
@@ -112,17 +106,26 @@ impl Prompt {
 			&& client.snapshot.with_untracked(|s| {
 				s.as_ref().is_some_and(|s| prompts(client, s).iter().any(|p| p.key == self.key))
 			}) {
-			crate::workspace::reveal_request(client, self.chat.clone());
+			workspace::reveal_request(client, self.chat.clone());
 		}
 	}
 }
 
-fn key(chat: &str, thread: Option<&str>, id: serde_json::Value) -> String {
-	json!(["chat", chat, thread, id]).to_string()
+// The original form and the list use the same target. Choose blocking
+// requests first and preserve arrival order within each priority.
+pub(crate) fn first<'a>(
+	s: &'a AgentSnapshotDto,
+	chat: &str,
+) -> Option<(&'a AgentPendingEventDto, Request)> {
+	s.pending_events
+		.iter()
+		.filter(|e| e.work_item_id == chat)
+		.filter_map(|e| Some((e, Request::event(e)?)))
+		.min_by_key(|(_, kind)| kind.optional())
 }
 
 pub(crate) fn question_key(chat: &str, thread: &str, id: &str) -> String {
-	key(chat, Some(thread), json!(id))
+	key(chat, Some(thread), serde_json::json!(id))
 }
 
 // Count current destinations before applying the user's interruption policy.
@@ -133,7 +136,7 @@ pub(crate) fn pending_count(prompts: &[Prompt], s: &AgentSnapshotDto) -> usize {
 }
 
 pub(crate) fn pending_label(label: &str, pending: usize) -> String {
-	if pending >= decodex_core::work::WORK_PAGE_SIZE {
+	if pending >= WORK_PAGE_SIZE {
 		format!("{label} (99+)")
 	} else {
 		format!("{label} ({pending})")
@@ -144,6 +147,7 @@ pub(crate) fn prompts(client: Client, s: &AgentSnapshotDto) -> Vec<Prompt> {
 	if s.connection_initializing || !client.connected.get() {
 		return Vec::new();
 	}
+
 	let selected = client.selected.get();
 	let mut items: Vec<_> = s
 		.work_items
@@ -155,30 +159,34 @@ pub(crate) fn prompts(client: Client, s: &AgentSnapshotDto) -> Vec<Prompt> {
 					item,
 					s,
 					kind,
-					json!([event.event_kind, event.id, event.source_event_id]),
+					serde_json::json!([event.event_kind, event.id, event.source_event_id]),
 					true,
 				));
 			}
 			if let Some(prompt) = question(client, s, item, selected.as_deref()) {
 				return Some(prompt);
 			}
+
 			// A refused dispatch can leave an explicit decision in the original
 			// chat. Only its existing recovery controls may offer another attempt.
-			if item.status == decodex_protocol::AgentWorkStatusDto::UserDecision
-				&& item.dispatch_state == decodex_protocol::AgentDispatchStateDto::Idle
+			if item.status == AgentWorkStatusDto::UserDecision
+				&& item.dispatch_state == AgentDispatchStateDto::Idle
 			{
 				return Some(Prompt::new(
 					item,
 					s,
 					Request::Decision,
-					json!(["decision", item.updated_at_micros]),
+					serde_json::json!(["decision", item.updated_at_micros]),
 					true,
 				));
 			}
+
 			None
 		})
 		.collect();
+
 	items.sort_by_key(|p| (p.kind.optional(), p.kind != Request::Approval));
+
 	items
 }
 
@@ -192,12 +200,16 @@ pub(crate) fn open_work(client: Client, notice: &WorkNotice) {
 		return;
 	}
 	if notice.kind == WorkNoticeKind::Plan {
-		crate::work::overview::plans::open_notification(client, notice.target.clone());
+		plans::open_notification(client, notice.target.clone());
 	} else if notice.kind == WorkNoticeKind::Decision {
-		crate::work::reply::open(client, &notice.target);
+		reply::open(client, &notice.target);
 	} else {
-		crate::work::overview::inspect(client, &notice.target);
+		overview::inspect(client, &notice.target);
 	}
+}
+
+fn key(chat: &str, thread: Option<&str>, id: Value) -> String {
+	serde_json::json!(["chat", chat, thread, id]).to_string()
 }
 
 fn question(
@@ -207,18 +219,28 @@ fn question(
 	selected: Option<&str>,
 ) -> Option<Prompt> {
 	let thread = item.codex_thread_id.as_ref()?;
+
 	// The open conversation has the authoritative form, including local
 	// submissions, recovery, expiry and a possible overriding review.
 	if selected == Some(item.id.as_str())
 		&& let Some(history) = client.history.get()
 	{
-		let q = crate::requests::pending_question(client, &history, item)?;
-		return Some(Prompt::new(item, s, Request::Question, json!(q.id), q.arrived_live));
+		let q = requests::pending_question(client, &history, item)?;
+
+		return Some(Prompt::new(
+			item,
+			s,
+			Request::Question,
+			serde_json::json!(q.id),
+			q.arrived_live,
+		));
 	}
-	if item.status == decodex_protocol::AgentWorkStatusDto::Resolved {
+	if item.status == AgentWorkStatusDto::Resolved {
 		return None;
 	}
+
 	let q = s.pending_questions.get(&item.id)?;
+
 	if client
 		.book
 		.submitted
@@ -226,5 +248,6 @@ fn question(
 	{
 		return None;
 	}
-	Some(Prompt::new(item, s, Request::Question, json!(q.id), q.arrived_live))
+
+	Some(Prompt::new(item, s, Request::Question, serde_json::json!(q.id), q.arrived_live))
 }

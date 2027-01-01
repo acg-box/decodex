@@ -40,10 +40,10 @@ use crate::{
 		timeline::{MAX_TIMELINE_BYTES, media::Transfers, metrics},
 		workspace,
 	},
-	agent_api_pricing, agent_app_exposure, agent_capabilities, agent_context_settings,
-	agent_detail, agent_hooks, agent_integrations, agent_item_context, agent_live_settings,
-	agent_memory, agent_model_settings, agent_models, agent_native_goal, agent_permissions,
-	agent_read_state,
+	agent_api_pricing::{self, speed::Catalog},
+	agent_app_exposure, agent_capabilities, agent_context_settings, agent_detail, agent_hooks,
+	agent_integrations, agent_item_context, agent_live_settings, agent_memory,
+	agent_model_settings, agent_models, agent_native_goal, agent_permissions, agent_read_state,
 	agent_recap::Recaps,
 	agent_resources,
 	agent_sample::Samples,
@@ -57,6 +57,7 @@ use crate::{
 	mcp_login::{self, McpLoginGateway},
 	native_agents, native_board, native_config_warning,
 	startup_trace::Phase,
+	work_portfolio,
 };
 use decodex_codex::app_server_client::{
 	AppServerClient, ClientError, ServerEvent, ThreadArchiveState,
@@ -77,16 +78,17 @@ use decodex_protocol::{
 	AgentContextFeature, AgentContextSettingsResult, AgentHookSettingsState,
 	AgentIntegrationsResult, AgentLiveReviewerState, AgentMediaRequest, AgentMediaResult,
 	AgentMemoryResult, AgentModelSelectionState, AgentModelSettingsResult, AgentNativeGoalResult,
-	AgentPermissionState, AgentReadStateResult, AgentRequestedDecision, AgentResourcesResult,
-	AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin, AgentScheduledFollowupResult,
-	AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto, AgentStartDto,
-	AgentTimelinePage, AgentTimelineResult, AgentToolExposureSurface, AgentTranscriptRequest,
-	AgentTranscriptResult, AgentUsageEstimateResult, AgentVoicePhase, AgentVoiceRequest,
-	AgentVoiceSettingsResult, AgentVoiceStatus, ConversationMatches, ConversationSearchMatcher,
-	ConversationSearchOptions, ConversationWorkingDirectory, DictationRequest, DictationStatus,
-	EntityId, HistoryText, ItemContextRequest, ItemContextResult, MAX_AUTOMATION_HISTORY_RUNS,
-	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest,
-	McpLoginStatus, NativeBoardPage, NativeThreadPage, ResourceOwnersRequest, WireText,
+	AgentPermissionState, AgentQuestionAnswer, AgentReadStateResult, AgentRequestedDecision,
+	AgentResourcesResult, AgentScheduledFollowupOccurrence, AgentScheduledFollowupOrigin,
+	AgentScheduledFollowupResult, AgentSearchSettingsResult, AgentSkillsResult, AgentSnapshotDto,
+	AgentStartDto, AgentTimelinePage, AgentTimelineResult, AgentToolExposureSurface,
+	AgentTranscriptRequest, AgentTranscriptResult, AgentUsageEstimateResult, AgentVoicePhase,
+	AgentVoiceRequest, AgentVoiceSettingsResult, AgentVoiceStatus, ConversationMatches,
+	ConversationSearchMatcher, ConversationSearchOptions, ConversationWorkingDirectory,
+	DictationRequest, DictationStatus, EntityId, HistoryText, ItemContextRequest,
+	ItemContextResult, MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
+	MAX_WIRE_TEXT_BYTES, McpLoginPhase, McpLoginRequest, McpLoginStatus, NativeBoardPage,
+	NativeThreadPage, ResourceOwnersRequest, WireText,
 };
 use prompt_edit::Reviews;
 use weather::CachedWeather;
@@ -139,8 +141,7 @@ pub(crate) struct AgentHost {
 	media: Transfers,
 	weather_cache: Arc<Mutex<Option<CachedWeather>>>,
 	api_prices: crate::agent_api_pricing::Prices,
-	pub(crate) speed_rates:
-		crate::agent_api_pricing::Prices<crate::agent_api_pricing::speed::Catalog>,
+	pub(crate) speed_rates: crate::agent_api_pricing::Prices<Catalog>,
 	archive_visibility: Arc<Mutex<crate::agent_visibility::ArchiveVisibility>>,
 	voice: crate::agent_voice::VoiceGateway,
 	dictation: DictationGateway,
@@ -411,6 +412,7 @@ impl AgentHost {
 			} else {
 				client.request(method, target).await.map(|_| ())
 			};
+
 			result.map_err(|e| {
 				if matches!(
 					agent::thread_mutation_error(e, thread),
@@ -610,6 +612,7 @@ impl AgentHost {
 		if !include_archived {
 			// Track roots before archive filtering can promote their children.
 			*snapshot.unread_threads = client.observe_unread_threads(snapshot.read_state_threads());
+
 			// The native first line can identify an otherwise untitled root even when
 			// automatic naming is unavailable. Never replace a saved or project name.
 			for item in &snapshot.work_items {
@@ -1336,6 +1339,7 @@ impl AgentHost {
 		cursor: Option<&str>,
 	) -> Option<(String, Option<String>)> {
 		let (native, cursor) = AgentTimelinePage::cursor_source(thread, cursor)?;
+
 		if native != thread
 			&& !self.store.agent_previous_threads(work.into()).await.ok()?.contains(&native)
 		{
@@ -1724,90 +1728,83 @@ impl AgentHost {
 
 			loop {
 				let review_due = active.as_ref().and_then(|(_, agent, _)| agent.review_due);
+
 				tokio::select! {
-					_ = async {if let Some(until)=review_due {time::sleep_until(until).await;}}, if review_due.is_some()=>{
-						if let Some((root,agent,_))=active.as_mut() {
-							self.record_delivery(root,agent.wake_pending().await).await;
-						}
-					},
-					_ = quota_changes.changed() => {
-						if active.is_none() {
-							// A newly available account ends quota backoff immediately.
-							recovery.next = tokio::time::Instant::now();
+									_ = async {if let Some(until)=review_due {time::sleep_until(until).await;}}, if review_due.is_some()=>{
+										if let Some((root,agent,_))=active.as_mut() {
+											self.record_delivery(root,agent.wake_pending().await).await;
+										}
+									},
+									_ = quota_changes.changed() => self.quota_changed(&mut active, &mut recovery).await,
 
-							recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
-						} else {
-							self.rotate_blocked_account(&mut active).await;
-						}
-					},
-					id = research_events.next() => {
-						self.research_update(research_directory.as_deref(), id.clone(), id.is_none(), &mut active).await;
-					},
-					voice_request=voice_requests.recv()=> {
-						if let Some(request)=voice_request {self.handle_voice(request,&mut active).await;}
-					},
-					request = requests.recv() => {
-						let Some(request) = request else {break;};
-						let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
+				id = research_events.next() => {
+										self.research_update(research_directory.as_deref(), id.clone(), id.is_none(), &mut active).await;
+									},
+									voice_request=voice_requests.recv()=> {
+										if let Some(request)=voice_request {self.handle_voice(request,&mut active).await;}
+									},
+									request = requests.recv() => {
+										let Some(request) = request else {break;};
+										let defer_dispatch = matches!(&request.action,AgentActionDto::ManageWork{command:WorkCommand::Complete{..}|WorkCommand::CheckInput{..},..}|AgentActionDto::RestoreChatFolder{..}|AgentActionDto::RegisterNativeThread{..}|AgentActionDto::SetThreadPinned{..}|AgentActionDto::ArchiveNativeThread{..}|AgentActionDto::DeleteNativeThread{..}|AgentActionDto::PreparePromptEdit{..}|AgentActionDto::ConfirmPromptEdit{..}|AgentActionDto::CloseSideChat{..}|AgentActionDto::OpenSideChat{..}|AgentActionDto::ForkPromptEdit{..}|AgentActionDto::RecoverPromptFork{..}|AgentActionDto::RecoverPromptEdit{..}|AgentActionDto::AcknowledgePromptEditDraft{..}|AgentActionDto::UploadPromptInput{..}|AgentActionDto::CompletePromptInputUpload{..}|AgentActionDto::DeleteProject{..}|AgentActionDto::GenerateSample{..}|AgentActionDto::CancelSample{..});
 
-						if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_blocked_account(&mut active).await; }
+										if !defer_dispatch && !matches!(&request.action, AgentActionDto::SendPromptInput { .. }) { self.rotate_blocked_account(&mut active).await; }
 
-						let suppress_wake = defer_dispatch || matches!(&request.action,AgentActionDto::GenerateRecap{..}|AgentActionDto::CancelRecap{..});
+										let suppress_wake = defer_dispatch || matches!(&request.action,AgentActionDto::GenerateRecap{..}|AgentActionDto::CancelRecap{..});
 
-						self.recaps.note_input(&request.action);
+										self.recaps.note_input(&request.action);
 
-						let first_assignment = active.is_none() && matches!(&request.action,
-							AgentActionDto::ManageWork { command, .. } if crate::work_portfolio::starts_work(command));
-						let outcome = self.handle(request.key,request.action,&mut active).await;
-						let connect = first_assignment && outcome.is_ok();
-						let _ = request.reply.send(outcome);
+										let first_assignment = active.is_none() && matches!(&request.action,
+											AgentActionDto::ManageWork { command, .. } if crate::work_portfolio::starts_work(command));
+										let outcome = self.handle(request.key,request.action,&mut active).await;
+										let connect = first_assignment && outcome.is_ok();
+										let _ = request.reply.send(outcome);
 
-						if connect {
-							// Restore dispatches the same persisted inbox, including on restart.
-							active = self.restore().await;
-						} else if !suppress_wake && let Some((root,agent,_)) = active.as_mut() {
-							self.record_delivery(root, agent.wake_pending().await).await;
-						}
-					},
-					input = receive(&mut active) => {
-						let event = match input {
-							Input::Native(event) => event,
-							Input::Tool(call) => {
-								if let Some((_, agent, _)) = active.as_mut() {
-									agent.finish_managed_tool(call).await;
+										if connect {
+											// Restore dispatches the same persisted inbox, including on restart.
+											active = self.restore().await;
+										} else if !suppress_wake && let Some((root,agent,_)) = active.as_mut() {
+											self.record_delivery(root, agent.wake_pending().await).await;
+										}
+									},
+									input = receive(&mut active) => {
+										let event = match input {
+											Input::Native(event) => event,
+											Input::Tool(call) => {
+												if let Some((_, agent, _)) = active.as_mut() {
+													agent.finish_managed_tool(call).await;
+												}
+
+												continue;
+											}
+										};
+										let terminal = matches!(&event, ServerEvent::Notification { method, .. } if method == "turn/completed");
+
+										self.handle_native_event(Some(event), &mut active, &mut recovery).await;
+
+										if terminal { self.rotate_blocked_account(&mut active).await; }
+
+										recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
+									},
+									_ = tick.tick() => {
+										self.dictation.expire().await;
+										self.mcp_login.expire().await;
+
+										if let Some(request)=self.voice.expire() {self.handle_voice(request,&mut active).await;}
+										if let Some((root, agent, events)) = active.as_mut()
+											&& let Err(error) = self.recover_models(agent, events).await {
+											let _ = self.store.record_agent_event_failure(root.clone(), diagnostic(&error)).await;
+										}
+
+										self.rotate_blocked_account(&mut active).await;
+										recovery.restore_if_due(
+											&mut active, tokio::time::Instant::now(), self.restore()
+										).await;
+
+										if let Some((root,agent,_)) = active.as_mut() {
+											self.record_delivery(root, agent.check_due_followups(now()).await).await;
+										}
+									},
 								}
-
-								continue;
-							}
-						};
-						let terminal = matches!(&event, ServerEvent::Notification { method, .. } if method == "turn/completed");
-
-						self.handle_native_event(Some(event), &mut active, &mut recovery).await;
-
-						if terminal { self.rotate_blocked_account(&mut active).await; }
-
-						recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
-					},
-					_ = tick.tick() => {
-						self.dictation.expire().await;
-						self.mcp_login.expire().await;
-
-						if let Some(request)=self.voice.expire() {self.handle_voice(request,&mut active).await;}
-						if let Some((root, agent, events)) = active.as_mut()
-							&& let Err(error) = self.recover_models(agent, events).await {
-							let _ = self.store.record_agent_event_failure(root.clone(), diagnostic(&error)).await;
-						}
-
-						self.rotate_blocked_account(&mut active).await;
-						recovery.restore_if_due(
-							&mut active, tokio::time::Instant::now(), self.restore()
-						).await;
-
-						if let Some((root,agent,_)) = active.as_mut() {
-							self.record_delivery(root, agent.check_due_followups(now()).await).await;
-						}
-					},
-				}
 			}
 		};
 
@@ -1819,6 +1816,21 @@ impl AgentHost {
 		}
 
 		self.close_agent_sessions(requests, active).await;
+	}
+
+	async fn quota_changed(
+		&self,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+		recovery: &mut RecoverySchedule,
+	) {
+		if active.is_none() {
+			// A newly available account ends quota backoff immediately.
+			recovery.next = tokio::time::Instant::now();
+
+			recovery.restore_if_due(active, tokio::time::Instant::now(), self.restore()).await;
+		} else {
+			self.rotate_blocked_account(active).await;
+		}
 	}
 
 	async fn close_agent_sessions(
@@ -2052,7 +2064,6 @@ impl AgentHost {
 		let Some((root, agent, _)) = active.as_mut() else {
 			return;
 		};
-
 		let blocked = self.runtime.agent_route_block(root).await;
 		let mut refreshed = false;
 
@@ -2065,6 +2076,7 @@ impl AgentHost {
 		}
 
 		agent.pause_dispatch(blocked.is_some());
+
 		if blocked.is_none() {
 			if refreshed {
 				self.record_delivery(root, agent.wake_pending().await).await;
@@ -2483,6 +2495,7 @@ impl AgentHost {
 			AgentActionDto::ManageAssistant { agent_id, command } => {
 				let (_, coordinator, _) =
 					active.as_mut().ok_or("Connect the Assistant before creating an Agent.")?;
+
 				coordinator
 					.manage_assistant(agent_id.as_str(), &key, command, true)
 					.await
@@ -2526,6 +2539,7 @@ impl AgentHost {
 						})? {
 						return Ok(agent_id.as_str().into());
 					}
+
 					coordinator.verify_work_command(agent_id.as_str(), &command).await.map_err(
 						|_| {
 							AgentHostError::Rejected(
@@ -2535,7 +2549,7 @@ impl AgentHost {
 					)?;
 				}
 
-				crate::work_portfolio::save(&self.store, agent_id.as_str(), key, command).await
+				work_portfolio::save(&self.store, agent_id.as_str(), key, command).await
 			},
 			_ => Err("Unsupported Work action".into()),
 		}
@@ -2710,6 +2724,7 @@ impl AgentHost {
 				unreachable!("normalized input"),
 			action @ AgentActionDto::Steer { .. } => {
 				let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+
 				Self::steer_action(&self.store, agent, action, &key).await
 			},
 			AgentActionDto::ContinueMisalignment { work_id, review_id } =>
@@ -2830,6 +2845,7 @@ impl AgentHost {
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		let work = work.as_str();
+
 		self.store
 			.retry_agent_input(work.into(), thread.map(|id| id.as_str().to_owned()), event_id)
 			.await
@@ -2845,15 +2861,17 @@ impl AgentHost {
 	async fn answer_questions(
 		work_id: &str,
 		thread: &str,
-		answers: &[decodex_protocol::AgentQuestionAnswer],
+		answers: &[AgentQuestionAnswer],
 		key: &str,
 		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
 	) -> Result<String, AgentHostError> {
 		let (_, agent, _) = active.as_mut().ok_or("Agent is not connected")?;
+
 		agent
 			.answer_async_questions(work_id, thread, answers, key)
 			.await
 			.map_err(question_input_error)?;
+
 		Ok(work_id.into())
 	}
 
@@ -3042,6 +3060,7 @@ impl AgentHost {
 			let id = work_id.as_str().to_owned();
 			let work =
 				store.get_agent_work_item(id.clone()).await.map_err(|_| "Chat unavailable")?;
+
 			if work.codex_thread_id.as_deref() != Some(thread.as_str())
 				|| work.status == AgentWorkStatus::Resolved
 				|| work.dispatch_state == AgentDispatchState::Unknown
@@ -3064,11 +3083,13 @@ impl AgentHost {
 				AgentInputExtras { attachments: &attachments, task_references: &task_references },
 			)
 			.await;
+
 		match result {
 			// A completion wake can already own the next turn. Preserve that reply
 			// and use the ordinary user inbox with the original submission key.
 			Err(AgentError::SteerTurnEnded) if next_turn_thread.is_some() => {
 				let options = serde_json::json!({"attachments": attachments, "taskReferences": task_references});
+
 				persist_input(store, work_id.as_str(), key, text.as_str(), Some(&options)).await?;
 			},
 			other => other.map_err(steer_input_error)?,
@@ -3838,6 +3859,7 @@ mod tests {
 	};
 	use decodex_codex::app_server_client::AppServerClient;
 	use decodex_core::DecodexRoot;
+	use decodex_protocol::{AgentActionDto, EntityId, HistoryText, WireText};
 
 	#[test]
 	fn directory_references_remain_paths_and_cannot_be_sent_as_images() {
@@ -3896,6 +3918,7 @@ mod tests {
 		for error in [ClientError::CapacityExceeded, ClientError::FrameTooLarge] {
 			assert!(agent_host::event_failure_needs_attention(true, &AgentError::Transport(error)));
 		}
+
 		assert!(!agent_host::event_failure_needs_attention(
 			true,
 			&AgentError::Transport(ClientError::Closed)
@@ -4189,16 +4212,17 @@ mod tests {
 
 	#[tokio::test]
 	async fn assistant_handoff_queues_one_message_without_steering_a_delivery() {
-		use decodex_protocol::{AgentActionDto, EntityId, HistoryText, WireText};
 		let directory = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
+
 		store
 			.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
 			.await
 			.unwrap();
 		store.bind_agent_thread("personal".into(), "home".into()).await.unwrap();
-		let (io, _server) = io::duplex(4096);
+
+		let (io, _server) = io::duplex(4_096);
 		let (reader, writer) = io::split(io);
 		let (client, _) = AppServerClient::from_io(reader, writer);
 		let mut agent = AgentCoordinator::new(
@@ -4215,25 +4239,33 @@ mod tests {
 			attachments: vec![],
 			task_references: vec![],
 		};
+
 		for thread in [None, Some("different")] {
 			assert!(matches!(
 				super::AgentHost::steer_action(&store, &mut agent, input(thread), "exact").await,
 				Err(AgentHostError::Rejected(_))
 			));
 		}
+
 		assert!(!store.agent_message_received("personal".into(), "exact".into()).await.unwrap());
+
 		for _ in 0..2 {
 			super::AgentHost::steer_action(&store, &mut agent, input(Some("home")), "input")
 				.await
 				.unwrap();
 		}
+
 		assert!(store.agent_message_received("personal".into(), "input".into()).await.unwrap());
+
 		store.begin_agent_dispatch("personal".into()).await.unwrap();
 		store.acknowledge_agent_dispatch("personal".into(), "result".into()).await.unwrap();
+
 		super::AgentHost::steer_action(&store, &mut agent, input(Some("home")), "second")
 			.await
 			.unwrap();
+
 		let events = store.list_agent_wake_events("personal".into(), 20).await.unwrap();
+
 		assert_eq!(events.iter().filter(|e| e.event_kind == "user_message").count(), 2);
 		assert_eq!(
 			store.get_agent_work_item("personal".into()).await.unwrap().active_turn_id.as_deref(),

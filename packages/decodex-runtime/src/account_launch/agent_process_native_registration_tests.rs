@@ -5,7 +5,7 @@ use std::{
 	path::Path,
 	slice,
 	sync::{Arc, Mutex},
-	time::Duration,
+	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use rusqlite::Connection;
@@ -19,11 +19,15 @@ use crate::{
 	},
 	agent::{AgentConfig, AgentCoordinator},
 	agent_model_settings::tests::OwnedReviewer,
+	work_portfolio,
 };
 use decodex_codex::app_server_client::InitializeCapabilities;
 use decodex_core::{
 	DecodexRoot,
-	work::{ResultSource, ThreadRegistration, WorkAssessment, WorkCommand, WorkResult, WorkState},
+	work::{
+		DecisionReply, Material, ResultSource, ThreadRegistration, WorkAssessment, WorkCommand,
+		WorkResult, WorkState,
+	},
 };
 use decodex_database::{AgentDisposition, EnqueueAgentEvent, SqliteStore};
 
@@ -168,18 +172,6 @@ fn assert_model_contract(
 	}
 }
 
-async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value {
-	let history = session.client.thread_read_turn(thread, turn).await.expect("read native turn");
-
-	history["thread"]["turns"]
-		.as_array()
-		.expect("native turn list")
-		.iter()
-		.find(|row| row["id"] == turn)
-		.expect("retained native turn")
-		.clone()
-}
-
 // Read the actual MCP result sent to the provider. The confirmation must fit in the same
 // native turn and must never be constructed from service state or a predetermined token.
 fn review_output(v: &Value) -> Option<Value> {
@@ -203,17 +195,77 @@ fn confirm_review(request: &Value, mut call: Value) -> Value {
 		.expect("delivery preview");
 	let preview =
 		review_output(&output["output"]).expect("the model must receive the actual review");
+
 	assert_eq!(preview["recorded"], false);
 	assert_eq!(preview["criteria"], "Return one finding");
 	assert_eq!(
 		preview["results"][0]["excerpt"],
 		"The historical user turn is still readable from the registered conversation."
 	);
+
 	let arguments = call["arguments"].as_str().expect("native tool arguments");
 	let mut arguments: Value = serde_json::from_str(arguments).expect("valid tool arguments");
+
 	arguments["reviewId"] = preview["reviewId"].clone();
 	call["arguments"] = Value::String(arguments.to_string());
+
 	call
+}
+
+fn assert_coordination_guidance(first: &Value) {
+	let instructions = first["input"].to_string();
+
+	for marker in [
+		"native plan",
+		"delegation and approval choices",
+		"one combined answer",
+		"then write_drafts",
+		"merge_drafts",
+	] {
+		assert!(instructions.contains(marker), "Missing first-turn guidance: {marker}");
+	}
+}
+
+fn assert_ordinary_chat_request(requests: &ModelRequests) {
+	let captured = requests.lock().expect("captured ordinary chat");
+	let [first] = captured.as_slice() else { panic!("Expected one ordinary model request") };
+	let payload = first.to_string();
+
+	// The Lite fixture accepts native content attribution. Codex strips that field
+	// for standard Responses. Do not suppress it for every model at launch.
+	assert!(first["input"].as_array().expect("model input").iter().any(|item| {
+		let metadata = &item["internal_chat_message_metadata_passthrough"];
+
+		metadata["content_item_kinds"].is_array() && metadata["content_item_metadata"].is_array()
+	}));
+
+	// The fixture model supports native tool search. Work remains discoverable
+	// without the full schema or the Assistant role in the first request.
+	assert_coordination_guidance(first);
+
+	for marker in [
+		"decodex_agent_work",
+		"decodex_agent_skills",
+		"you are a persistent Agent with one current native conversation",
+		"assistant_memory",
+		"commandContract",
+		"nativeContributionId",
+		"update_plan",
+	] {
+		assert!(!payload.contains(marker), "Unexpected first-turn context {marker}");
+	}
+}
+
+async fn native_turn(session: &NativeSession, thread: &str, turn: &str) -> Value {
+	let history = session.client.thread_read_turn(thread, turn).await.expect("read native turn");
+
+	history["thread"]["turns"]
+		.as_array()
+		.expect("native turn list")
+		.iter()
+		.find(|row| row["id"] == turn)
+		.expect("retained native turn")
+		.clone()
 }
 
 async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHandle<()>) {
@@ -224,10 +276,13 @@ async fn setup() -> (TempDir, NativeSession, ModelOutput, ModelRequests, JoinHan
 	let (home, original, _, _, backend) =
 		project_work::setup_with_requests(Some(requests.clone()), move |serial| {
 			let call = output.lock().expect("scripted provider responses").pop_front();
+
 			if let Some(next) = call.as_ref().filter(|c| c["call_id"] == "confirm-review") {
 				let captured = observed.lock().expect("captured provider requests");
+
 				return confirm_review(captured.last().expect("current request"), next.clone());
 			}
+
 			call.unwrap_or_else(|| {
 				serde_json::json!({"type":"message","role":"assistant",
 			"id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Fixture complete"}]})
@@ -560,18 +615,23 @@ async fn complete_registered_work(
 		),
 	] {
 		agent.enqueue_user_message(actor, id, message).await.expect("queue work command");
+
 		let mut call =
 			work_call(id, serde_json::to_value(command).expect("serialize work command"), MCP);
+
 		next.lock().expect("scripted provider responses").push_back(call.clone());
+
 		if id == "complete-review" {
 			call["call_id"] = "confirm-review".into();
+
 			next.lock().expect("scripted provider responses").push_back(call);
 		}
 
 		let turn = deliver(agent, session, store, actor, thread).await;
-
 		let items = turn["items"].as_array().expect("work turn items");
+
 		assert_mcp_call(items, id);
+
 		if id == "complete-review" {
 			assert_mcp_call(items, "confirm-review");
 		}
@@ -625,18 +685,17 @@ async fn deliver(
 #[tokio::test]
 #[ignore = "requires DECODEX_TEST_CODEX_BINARY; native Assistant scheduling and loopback provider"]
 async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
-	use decodex_core::work::Material;
-	use serde_json::json;
-	use std::time::{SystemTime, UNIX_EPOCH};
-
 	const MINUTE: i64 = 60_000_000;
+
 	let (home, mut session, next, requests, backend) = setup().await;
+
 	time::timeout(Duration::from_secs(60), async {
 		let root = DecodexRoot::new(home.path().canonicalize().expect("home").join("state"))
 			.expect("test root");
 		let store = SqliteStore::open(&root.paths()).expect("store");
 		let mut agent = coordinator(&store, &session, home.path());
 		let name = "research";
+
 		store
 			.create_assistant(AgentCoordinator::new_conversation_work(name).expect("Assistant"))
 			.await
@@ -649,6 +708,7 @@ async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
 			)
 			.await
 			.expect("request change checks");
+
 		let decision = store
 			.list_undelivered_agent_events(10)
 			.await
@@ -661,29 +721,39 @@ async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
 		)
 		.expect("time fits")
 			+ MINUTE;
-		let command = json!({"commandId":"watch","command":{"operation":"schedule","wake":{
+		let command = serde_json::json!({"commandId":"watch","command":{"operation":"schedule","wake":{
 			"id":"attendance","watch_work_id":"forecast","authority_event_id":decision.id,
 			"instruction":"Update the changed attendance forecast","due_at_micros":due,"interval_seconds":60
 		}}});
+
 		next.lock().expect("provider").extend([
 			create_call("forecast", name, decision.id, MCP),
-			json!({"type":"function_call","name":"assistant_manage","namespace":MCP,
+			serde_json::json!({"type":"function_call","name":"assistant_manage","namespace":MCP,
 				"call_id":"watch","arguments":command.to_string()}),
 		]);
 		agent.wake_pending().await.expect("start");
+
 		let current = || store.get_agent_work_item(name.into());
 		let thread = current().await.expect("owner").codex_thread_id.expect("native thread");
+
 		project_work::finish(&mut session, &mut agent, &thread).await;
+
 		let state = store.assistant_state().await.expect("scheduled check");
+
 		assert_eq!(state.wakes.len(), 1);
 		assert_eq!(state.wakes[0].watch_work_id.as_deref(), Some("forecast"));
+
 		let count = || requests.lock().expect("provider requests").len();
 		let initial = count();
+
 		for minute in 0..3 {
 			agent.check_due_followups(due + minute * MINUTE).await.expect("check");
+
 			assert!(current().await.expect("owner").active_turn_id.is_none());
 		}
+
 		assert_eq!(count(), initial, "quiet checks must not make a provider request");
+
 		for id in ["morning", "evening"] {
 			let material = Material {
 				id: id.into(),
@@ -692,6 +762,7 @@ async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
 				reference: format!("https://example.org/count/{id}"),
 				sha256: None,
 			};
+
 			store
 				.apply_work_command(
 					name.into(),
@@ -702,23 +773,33 @@ async fn installed_assistant_checks_for_local_changes_before_spending_a_turn() {
 				.await
 				.expect("new counts");
 		}
+
 		agent.check_due_followups(due + 3 * MINUTE).await.expect("dispatch changed Work");
+
 		let active = current().await.expect("owner");
+
 		assert_eq!(active.codex_thread_id.as_ref(), Some(&thread));
 		assert!(active.active_turn_id.is_some());
+
 		project_work::finish(&mut session, &mut agent, &thread).await;
+
 		assert_eq!(count(), initial + 1, "both changes need one native turn");
+
 		let sent =
 			requests.lock().expect("requests").last().expect("wake request")["input"].to_string();
+
 		assert!(
 			sent.contains("Update the changed attendance forecast") && sent.contains("watchWorkId")
 		);
+
 		agent.check_due_followups(due + 4 * MINUTE).await.expect("no replay");
+
 		assert!(current().await.expect("owner").active_turn_id.is_none());
 		assert_eq!(count(), initial + 1);
 	})
 	.await
 	.expect("native schedule deadline");
+
 	backend.abort();
 }
 
@@ -759,35 +840,7 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 	assert!(store.work_portfolio(None).await.unwrap().works.is_empty());
 
 	assert_thread_tools(&session, &thread, actor).await;
-
-	{
-		let captured = requests.lock().expect("captured ordinary chat");
-		let [first] = captured.as_slice() else { panic!("Expected one ordinary model request") };
-		let payload = first.to_string();
-
-		// The Lite fixture accepts native content attribution. Codex strips that field
-		// for standard Responses. Do not suppress it for every model at launch.
-		assert!(first["input"].as_array().expect("model input").iter().any(|item| {
-			let metadata = &item["internal_chat_message_metadata_passthrough"];
-			metadata["content_item_kinds"].is_array()
-				&& metadata["content_item_metadata"].is_array()
-		}));
-
-		// The fixture model supports native tool search. Work remains discoverable
-		// without the full schema or the Assistant role in the first request.
-		assert_coordination_guidance(first);
-		for marker in [
-			"decodex_agent_work",
-			"decodex_agent_skills",
-			"you are a persistent Agent with one current native conversation",
-			"assistant_memory",
-			"commandContract",
-			"nativeContributionId",
-			"update_plan",
-		] {
-			assert!(!payload.contains(marker), "Unexpected first-turn context {marker}");
-		}
-	}
+	assert_ordinary_chat_request(&requests);
 
 	let work = "compare-trains";
 	let decision = user_decision(&mut agent, store, actor, work).await;
@@ -810,6 +863,7 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 	let question = "Do we need a direct train?";
 	let answer = "Allow one transfer at Coimbra.";
 	let revision = format!("{work}-r1");
+
 	store
 		.apply_work_command(
 			actor.into(),
@@ -824,19 +878,22 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 		)
 		.await
 		.unwrap();
+
 	let start = WorkCommand::Start {
 		work_id: work.into(),
 		expected_requirements: revision,
-		reply: Some(decodex_core::work::DecisionReply {
-			id: "transfer".into(),
-			answer: answer.into(),
-		}),
+		reply: Some(DecisionReply { id: "transfer".into(), answer: answer.into() }),
 	};
-	assert!(crate::work_portfolio::starts_work(&start));
-	assert!(!crate::work_portfolio::local(&start));
+
+	assert!(work_portfolio::starts_work(&start));
+	assert!(!work_portfolio::local(&start));
+
 	let before = requests.lock().unwrap().len();
-	crate::work_portfolio::save(store, actor, "continue-trains".into(), start).await.unwrap();
+
+	work_portfolio::save(store, actor, "continue-trains".into(), start).await.unwrap();
+
 	let resumed = deliver(&mut agent, &mut session, store, actor, &thread).await;
+
 	assert_ne!(history["id"], resumed["id"]);
 	assert!(
 		!resumed["items"]
@@ -848,6 +905,7 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 	assert!(
 		requests.lock().unwrap()[before..].iter().any(|r| {
 			let input = r["input"].to_string();
+
 			input.contains(question) && input.contains(answer) && input.contains(work)
 		}),
 		"The native request must contain the exact question and answer."
@@ -864,19 +922,6 @@ async fn ordinary_chat_can_start_work_on_the_same_native_thread() {
 		.to_string();
 
 	assert!(tools.contains("work_manage") && tools.contains("work_read"));
-}
-
-fn assert_coordination_guidance(first: &Value) {
-	let instructions = first["input"].to_string();
-	for marker in [
-		"native plan",
-		"delegation and approval choices",
-		"one combined answer",
-		"then write_drafts",
-		"merge_drafts",
-	] {
-		assert!(instructions.contains(marker), "Missing first-turn guidance: {marker}");
-	}
 }
 
 #[tokio::test]

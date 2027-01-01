@@ -1,238 +1,4 @@
 //! The native editor owns insertion geometry, text selection, composition and scrolling.
-use super::{actions, choice_button, divided, group, ink, preference, reduced_motion, row, toggle};
-use nsh_core::{
-	platform::Lifecycle,
-	prelude::{
-		Bounds, CaretEvent, Hsla, Input, Interactive, IntoElement, Painter, ParentElement, Point,
-		PointerEvents, Points, Selection, Signal, Styled, View, canvas, computed, dynamic, effect,
-		global, lifecycle, next_frame, pixel_ratio, point, px, rgb, rgba, screen_reader, signal,
-		size, spawn, stored, timer, view, when,
-	},
-};
-use std::time::{Duration, Instant};
-
-const KEY: &str = "DecodexInsertionCursor";
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Shape {
-	Bar,
-	Block,
-	Underline,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct StyleChoice {
-	shape: Shape,
-	blinking: bool,
-	animated: bool,
-}
-impl Default for StyleChoice {
-	fn default() -> Self {
-		Self::decode(preference(KEY, None).and_then(|v| v.parse().ok()).unwrap_or(4))
-	}
-}
-impl StyleChoice {
-	fn decode(value: u8) -> Self {
-		Self {
-			shape: match value & 3 {
-				1 => Shape::Block,
-				2 => Shape::Underline,
-				_ => Shape::Bar,
-			},
-			blinking: value & 4 != 0,
-			animated: value & 8 == 0,
-		}
-	}
-
-	fn encode(self) -> u8 {
-		self.shape as u8 | u8::from(self.blinking) << 2 | u8::from(!self.animated) << 3
-	}
-
-	fn save(self) {
-		preference(KEY, Some(&self.encode().to_string()));
-		global::<Self>().set(self);
-	}
-}
-
-pub(super) fn controls() -> View {
-	group(
-		"Message cursor",
-		dynamic(|| {
-			let saved = global::<StyleChoice>().get();
-			let shapes =
-				[(Shape::Bar, "Bar"), (Shape::Block, "Block"), (Shape::Underline, "Underline")];
-			divided(vec![
-				row(
-					"Cursor style",
-					"",
-					actions().children(shapes.map(|(shape, label)| {
-						choice_button(
-							label,
-							format!("Cursor style ({label})"),
-							saved.shape == shape,
-							move || StyleChoice { shape, ..saved }.save(),
-						)
-					})),
-				)
-				.into_element(),
-				toggle("Blinking cursor", "", saved.blinking, true, move |blinking| {
-					StyleChoice { blinking, ..saved }.save()
-				})
-				.into_element(),
-				toggle(
-					"Smooth cursor movement",
-					"Reduce motion disables this effect.",
-					saved.animated,
-					true,
-					move |animated| StyleChoice { animated, ..saved }.save(),
-				)
-				.into_element(),
-			])
-		}),
-	)
-}
-
-pub(crate) fn composer_input(
-	focused: Signal<bool>,
-	remember: impl Fn(Selection) + 'static,
-	input: Input,
-) -> View {
-	let caret = signal((0, Bounds::<Points>::default()));
-	let width = signal(px(0.));
-	let collapsed = signal(true);
-	let logical = stored(0);
-	let active = computed(move || {
-		focused.get()
-			&& collapsed.get()
-			&& caret.get().1.size.height.0 > 0.
-			&& lifecycle() == Lifecycle::Active
-			&& !screen_reader()
-	});
-	let input = input
-		.caret_color(
-			move || if active.get() { Hsla::from(rgba(0)) } else { Hsla::from(rgb(ink())) },
-		)
-		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width))
-		.on_focus(move || focused.set(true))
-		.on_blur(move || focused.set(false))
-		.on_selection_change(move |s: &Selection| {
-			remember(*s);
-			logical.replace(s.end as usize);
-			collapsed.set(s.start == s.end);
-		})
-		// TextKit emits selection before the caret. Read both as one position so advancing
-		// the selection cannot restart the spring against last frame's text bounds.
-		.on_caret_move(move |event: &CaretEvent| caret.set((logical.get(), event.bounds)));
-	view()
-		.relative()
-		.w_full()
-		.overflow_hidden()
-		.child(input)
-		.child(when(move || active.get(), move || cursor(caret, width)))
-}
-
-fn cursor(caret: Signal<(usize, Bounds<Points>)>, width: Signal<Points>) -> impl IntoElement {
-	let style = global::<StyleChoice>();
-	let motion = stored(motion::Motion::default());
-	let path = signal([Point::<Points>::default(); 4]);
-	let opacity = signal(1_f32);
-	effect(move || {
-		let (logical, cell) = caret.get();
-		let style = style.get();
-		let viewport =
-			motion::Viewport { width: width.get(), scale: pixel_ratio(), shape: style.shape };
-		let target = cursor_bounds(cell, style.shape, viewport.scale);
-		let still = motion::corners(target).map(|p| p.map(px));
-		if reduced_motion() || !style.animated || style.shape == Shape::Underline {
-			motion.with(motion::Motion::reset);
-			path.set(still);
-			return;
-		}
-		let sample = move |at| motion.with(|state| state.sample(logical, target, viewport, at));
-		if let Some(corners) = sample(Instant::now()) {
-			path.set(corners);
-			spawn(async move {
-				while let Some(corners) = sample(next_frame().await) {
-					path.set(corners);
-				}
-				path.set(still);
-			});
-		} else {
-			path.set(still);
-		}
-	});
-	effect(move || {
-		let _ = caret.get();
-		opacity.set(1.);
-		if style.get().blinking && !reduced_motion() {
-			spawn(blink(opacity));
-		}
-	});
-	canvas(move || {
-		let [a, b, c, d] = path.get();
-		let shape = style.get().shape;
-		let painter = Painter::new().begin_path();
-		if shape == Shape::Block {
-			painter
-				.fill_color(rgba((ink() << 8) | 0x52))
-				.move_to(a.x, a.y)
-				.line_to(b.x, b.y)
-				.line_to(c.x, c.y)
-				.line_to(d.x, d.y)
-				.close_path()
-				.fill()
-		} else {
-			painter
-				.fill_color(rgb(ink()))
-				.round_rect(
-					Bounds::from_corners(a, c),
-					px(if shape == Shape::Bar { 1. } else { 0. }),
-				)
-				.fill()
-		}
-	})
-	.absolute()
-	.inset_0()
-	.pointer_events(PointerEvents::None)
-	.opacity(opacity)
-}
-
-fn cursor_bounds(cell: Bounds<Points>, shape: Shape, scale: f32) -> Bounds<Points> {
-	let width = px((cell.size.height.0 * 0.5).max(4.));
-	let target = match shape {
-		Shape::Bar => {
-			let height = cell.size.height.min(px(12.5 * nsh_core::prelude::font_scale()));
-			Bounds::new(
-				point(cell.left(), cell.top() + (cell.size.height - height) / 2.),
-				size(px(2.), height),
-			)
-		},
-		Shape::Block => Bounds::new(cell.origin, size(width, cell.size.height)),
-		Shape::Underline =>
-			Bounds::new(point(cell.left(), cell.bottom() - px(2.)), size(width, px(2.))),
-	};
-	target.map(|v| px((v.0 * scale).round() / scale))
-}
-
-async fn blink(opacity: Signal<f32>) {
-	let mut next = Instant::now();
-	let mut visible = true;
-	loop {
-		next += Duration::from_millis(530);
-		timer(next.saturating_duration_since(Instant::now())).await;
-		let start = Instant::now();
-		next = start;
-		visible = !visible;
-		loop {
-			let elapsed = next_frame().await.saturating_duration_since(start);
-			let t = (elapsed.as_secs_f32() / 0.1).min(1.);
-			let eased = t * t * (3. - 2. * t);
-			opacity.set(if visible { eased } else { 1. - eased });
-			if t >= 1. {
-				break;
-			}
-		}
-	}
-}
-
 mod motion {
 	//! One insertion cursor, with the four-corner spring used by Zed's cursor_animation.
 	// Reference: zed-industries/zed e462f873c622f6265736bf8468e7a017f4ba99de.
@@ -245,7 +11,7 @@ mod motion {
 
 	use nsh_core::prelude::{Bounds, Point, Points, point, px};
 
-	use super::Shape;
+	use crate::settings::cursor::Shape;
 
 	const TRAIL_FACTORS: [f32; 4] = [1., 0.9, 0.5, 0.3];
 
@@ -416,15 +182,21 @@ mod motion {
 
 	#[cfg(test)]
 	mod tests {
-		use super::{Bounds, Duration, Instant, Motion, Points, Shape, Viewport, point, px};
-		use nsh_core::prelude::size;
+		use nsh_core::prelude;
+
+		use crate::settings::cursor::motion::{
+			self, Bounds, Duration, Instant, Motion, Points, Shape, Viewport,
+		};
 
 		fn bounds(x: f32, y: f32) -> Bounds<Points> {
-			Bounds::new(point(px(x), px(y)), size(px(1.5), px(17.)))
+			Bounds::new(
+				motion::point(motion::px(x), motion::px(y)),
+				prelude::size(motion::px(1.5), motion::px(17.)),
+			)
 		}
 
 		fn viewport() -> Viewport {
-			Viewport { width: px(600.), scale: 2., shape: Shape::Bar }
+			Viewport { width: motion::px(600.), scale: 2., shape: Shape::Bar }
 		}
 
 		#[test]
@@ -447,7 +219,10 @@ mod motion {
 					)
 					.unwrap();
 
-				assert!(first[1].x - first[0].x > px(1.5), "the leading edge must lead the trail");
+				assert!(
+					first[1].x - first[0].x > motion::px(1.5),
+					"the leading edge must lead the trail"
+				);
 
 				for frame in 2..100 {
 					motion.sample(
@@ -497,7 +272,10 @@ mod motion {
 
 					if let Some(points) = sample {
 						assert!(points[0].x == points[3].x && points[0].y == points[1].y);
-						assert!((points[1].x - points[0].x - target.size.width).abs() < px(0.001));
+						assert!(
+							(points[1].x - points[0].x - target.size.width).abs()
+								< motion::px(0.001)
+						);
 					}
 				}
 			}
@@ -532,7 +310,7 @@ mod motion {
 			let start = Instant::now();
 			let mut resized = viewport();
 
-			resized.width = px(480.);
+			resized.width = motion::px(480.);
 
 			for (view, logical, elapsed) in [
 				(Viewport { scale: 1., ..viewport() }, 2, Duration::from_millis(10)),
@@ -555,9 +333,278 @@ mod motion {
 	}
 }
 
+use std::time::{Duration, Instant};
+
+use nsh_core::{
+	platform::Lifecycle,
+	prelude::{
+		self, Bounds, CaretEvent, Hsla, Input, Interactive as _, IntoElement, Painter,
+		ParentElement as _, Point, PointerEvents, Points, Selection, Signal, Styled as _, View,
+	},
+};
+
+use crate::settings;
+
+const KEY: &str = "DecodexInsertionCursor";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Shape {
+	Bar,
+	Block,
+	Underline,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct StyleChoice {
+	shape: Shape,
+	blinking: bool,
+	animated: bool,
+}
+impl StyleChoice {
+	fn decode(value: u8) -> Self {
+		Self {
+			shape: match value & 3 {
+				1 => Shape::Block,
+				2 => Shape::Underline,
+				_ => Shape::Bar,
+			},
+			blinking: value & 4 != 0,
+			animated: value & 8 == 0,
+		}
+	}
+
+	fn encode(self) -> u8 {
+		self.shape as u8 | u8::from(self.blinking) << 2 | u8::from(!self.animated) << 3
+	}
+
+	fn save(self) {
+		settings::preference(KEY, Some(&self.encode().to_string()));
+		prelude::global::<Self>().set(self);
+	}
+}
+
+impl Default for StyleChoice {
+	fn default() -> Self {
+		Self::decode(settings::preference(KEY, None).and_then(|v| v.parse().ok()).unwrap_or(4))
+	}
+}
+
+pub(super) fn controls() -> View {
+	settings::group(
+		"Message cursor",
+		prelude::dynamic(|| {
+			let saved = prelude::global::<StyleChoice>().get();
+			let shapes =
+				[(Shape::Bar, "Bar"), (Shape::Block, "Block"), (Shape::Underline, "Underline")];
+
+			settings::divided(vec![
+				settings::row(
+					"Cursor style",
+					"",
+					settings::actions().children(shapes.map(|(shape, label)| {
+						settings::choice_button(
+							label,
+							format!("Cursor style ({label})"),
+							saved.shape == shape,
+							move || StyleChoice { shape, ..saved }.save(),
+						)
+					})),
+				)
+				.into_element(),
+				settings::toggle("Blinking cursor", "", saved.blinking, true, move |blinking| {
+					StyleChoice { blinking, ..saved }.save()
+				})
+				.into_element(),
+				settings::toggle(
+					"Smooth cursor movement",
+					"Reduce motion disables this effect.",
+					saved.animated,
+					true,
+					move |animated| StyleChoice { animated, ..saved }.save(),
+				)
+				.into_element(),
+			])
+		}),
+	)
+}
+
+pub(crate) fn composer_input(
+	focused: Signal<bool>,
+	remember: impl Fn(Selection) + 'static,
+	input: Input,
+) -> View {
+	let caret = prelude::signal((0, Bounds::<Points>::default()));
+	let width = prelude::signal(prelude::px(0.));
+	let collapsed = prelude::signal(true);
+	let logical = prelude::stored(0);
+	let active = prelude::computed(move || {
+		focused.get()
+			&& collapsed.get()
+			&& caret.get().1.size.height.0 > 0.
+			&& prelude::lifecycle() == Lifecycle::Active
+			&& !prelude::screen_reader()
+	});
+	let input = input
+		.caret_color(move || {
+			if active.get() {
+				Hsla::from(prelude::rgba(0))
+			} else {
+				Hsla::from(prelude::rgb(settings::ink()))
+			}
+		})
+		.on_layout(move |bounds: &Bounds<Points>| width.set(bounds.size.width))
+		.on_focus(move || focused.set(true))
+		.on_blur(move || focused.set(false))
+		.on_selection_change(move |s: &Selection| {
+			remember(*s);
+
+			logical.replace(s.end as usize);
+			collapsed.set(s.start == s.end);
+		})
+		// TextKit emits selection before the caret. Read both as one position so advancing
+		// the selection cannot restart the spring against last frame's text bounds.
+		.on_caret_move(move |event: &CaretEvent| caret.set((logical.get(), event.bounds)));
+
+	prelude::view()
+		.relative()
+		.w_full()
+		.overflow_hidden()
+		.child(input)
+		.child(prelude::when(move || active.get(), move || cursor(caret, width)))
+}
+
+fn cursor(caret: Signal<(usize, Bounds<Points>)>, width: Signal<Points>) -> impl IntoElement {
+	let style = prelude::global::<StyleChoice>();
+	let motion = prelude::stored(motion::Motion::default());
+	let path = prelude::signal([Point::<Points>::default(); 4]);
+	let opacity = prelude::signal(1_f32);
+
+	prelude::effect(move || {
+		let (logical, cell) = caret.get();
+		let style = style.get();
+		let viewport = motion::Viewport {
+			width: width.get(),
+			scale: prelude::pixel_ratio(),
+			shape: style.shape,
+		};
+		let target = cursor_bounds(cell, style.shape, viewport.scale);
+		let still = motion::corners(target).map(|p| p.map(prelude::px));
+
+		if settings::reduced_motion() || !style.animated || style.shape == Shape::Underline {
+			motion.with(motion::Motion::reset);
+			path.set(still);
+
+			return;
+		}
+
+		let sample = move |at| motion.with(|state| state.sample(logical, target, viewport, at));
+
+		if let Some(corners) = sample(Instant::now()) {
+			path.set(corners);
+
+			prelude::spawn(async move {
+				while let Some(corners) = sample(prelude::next_frame().await) {
+					path.set(corners);
+				}
+
+				path.set(still);
+			});
+		} else {
+			path.set(still);
+		}
+	});
+	prelude::effect(move || {
+		let _ = caret.get();
+
+		opacity.set(1.);
+
+		if style.get().blinking && !settings::reduced_motion() {
+			prelude::spawn(blink(opacity));
+		}
+	});
+
+	prelude::canvas(move || {
+		let [a, b, c, d] = path.get();
+		let shape = style.get().shape;
+		let painter = Painter::new().begin_path();
+
+		if shape == Shape::Block {
+			painter
+				.fill_color(prelude::rgba((settings::ink() << 8) | 0x52))
+				.move_to(a.x, a.y)
+				.line_to(b.x, b.y)
+				.line_to(c.x, c.y)
+				.line_to(d.x, d.y)
+				.close_path()
+				.fill()
+		} else {
+			painter
+				.fill_color(prelude::rgb(settings::ink()))
+				.round_rect(
+					Bounds::from_corners(a, c),
+					prelude::px(if shape == Shape::Bar { 1. } else { 0. }),
+				)
+				.fill()
+		}
+	})
+	.absolute()
+	.inset_0()
+	.pointer_events(PointerEvents::None)
+	.opacity(opacity)
+}
+
+fn cursor_bounds(cell: Bounds<Points>, shape: Shape, scale: f32) -> Bounds<Points> {
+	let width = prelude::px((cell.size.height.0 * 0.5).max(4.));
+	let target = match shape {
+		Shape::Bar => {
+			let height = cell.size.height.min(prelude::px(12.5 * prelude::font_scale()));
+
+			Bounds::new(
+				prelude::point(cell.left(), cell.top() + (cell.size.height - height) / 2.),
+				prelude::size(prelude::px(2.), height),
+			)
+		},
+		Shape::Block => Bounds::new(cell.origin, prelude::size(width, cell.size.height)),
+		Shape::Underline => Bounds::new(
+			prelude::point(cell.left(), cell.bottom() - prelude::px(2.)),
+			prelude::size(width, prelude::px(2.)),
+		),
+	};
+
+	target.map(|v| prelude::px((v.0 * scale).round() / scale))
+}
+
+async fn blink(opacity: Signal<f32>) {
+	let mut next = Instant::now();
+	let mut visible = true;
+
+	loop {
+		next += Duration::from_millis(530);
+
+		prelude::timer(next.saturating_duration_since(Instant::now())).await;
+
+		let start = Instant::now();
+
+		next = start;
+		visible = !visible;
+
+		loop {
+			let elapsed = prelude::next_frame().await.saturating_duration_since(start);
+			let t = (elapsed.as_secs_f32() / 0.1).min(1.);
+			let eased = t * t * (3. - 2. * t);
+
+			opacity.set(if visible { eased } else { 1. - eased });
+
+			if t >= 1. {
+				break;
+			}
+		}
+	}
+}
 #[cfg(test)]
 mod tests {
-	use super::StyleChoice;
+	use crate::settings::cursor::StyleChoice;
+
 	#[test]
 	fn cursor_uses_the_original_shape_and_inverted_motion_flag() {
 		for value in [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14] {

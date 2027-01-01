@@ -90,7 +90,8 @@ use crate::account_launch::macos_attested_spawn::{
 use crate::{
 	StoredCredential,
 	account_launch::{
-		RunnerCapacity, RunnerPermit,
+		RunnerCapacity, RunnerPermit, agent_process,
+		agent_process::ADVISORY_METHODS,
 		protocol::{
 			self, AccountReadResponse, ClientInfo, ExactThreadListParams, ExactThreadReadParams,
 			ExactThreadStateListParams, InitializeCapabilities, InitializeParams,
@@ -114,7 +115,9 @@ use decodex_codex::{
 	MAX_EXACT_THREAD_READ_ITEMS, MAX_EXACT_THREAD_READ_TURNS, MAX_EXACT_TURN_ASSISTANT_BYTES,
 	MethodObservation, NormalizedEvent, SchemaContract, ThreadSummary, TurnStatus,
 	UnavailableReason,
-	app_server_client::{self, AppServerClient, NativeDispatchRefusal, ServerEvent},
+	app_server_client::{
+		self, AppServerClient, NativeDispatchRefusal, ServerEvent, THREAD_DELETE_TIMEOUT,
+	},
 	schema::{ACCOUNT_REFRESH_CALLBACK_METHOD, GeneratedSchemaEvidence, MAX_SCHEMA_FILE_BYTES},
 };
 use decodex_core::{
@@ -934,7 +937,7 @@ impl AttestedProcessChild {
 		let mut events = Vec::new();
 		let frame = self.process.prepare_conversation_request(method, &params).ok()?;
 		let timeout = if method == "thread/delete" {
-			decodex_codex::app_server_client::THREAD_DELETE_TIMEOUT
+			THREAD_DELETE_TIMEOUT
 		} else {
 			self.timeout.min(Duration::from_secs(8))
 		};
@@ -969,9 +972,11 @@ impl AttestedProcessChild {
 			}
 
 			let mut params = serde_json::json!({"limit":100,"includeHidden":false,"cursor":cursor});
+
 			if let Some(provider) = provider {
 				params["modelProvider"] = serde_json::json!(provider);
 			}
+
 			let request = self.process.prepare_conversation_request("model/list", &params)?;
 
 			self.process
@@ -1453,6 +1458,7 @@ impl CredentialProjection<'_> {
 		if self.used {
 			return Err(CredentialVaultError::ProjectionAlreadyUsed);
 		}
+
 		self.used = true;
 
 		if !self.process.binding.accepts_chatgpt_provider(provider_account_id) {
@@ -3154,31 +3160,6 @@ where
 	params: &'a P,
 }
 
-// The pinned app-server marks external ChatGPT login as internal. Keep its
-// wire format private to the one-shot projection into the selected child.
-#[derive(Serialize, Deserialize)]
-enum CredentialProjectionKind {
-	#[serde(rename = "chatgptAuthTokens")]
-	ChatgptAuthTokens,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChatgptAuthParams<'a> {
-	#[serde(rename = "type")]
-	kind: CredentialProjectionKind,
-	access_token: &'a str,
-	chatgpt_account_id: &'a str,
-	chatgpt_plan_type: Option<&'a str>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CredentialProjectionResponse {
-	#[serde(rename = "type")]
-	_kind: CredentialProjectionKind,
-}
-
 #[derive(Deserialize)]
 pub(super) struct InboundHeader {
 	id: Option<u64>,
@@ -3451,19 +3432,18 @@ impl InboundFrame {
 		// ordinary frames or moving credential callbacks out of zeroizing storage.
 		let Some(first) = self.blocks.first() else { return false };
 		let prefix = &first.bytes[..self.len.min(INBOUND_BLOCK_BYTES)];
-
 		let header = &prefix[..prefix.len().min(128)];
-		if !super::agent_process::ADVISORY_METHODS
+
+		if !ADVISORY_METHODS
 			.iter()
 			.any(|method| header.windows(method.len()).any(|part| part == method.as_bytes()))
 		{
 			return false;
 		}
-
 		if self.len <= INBOUND_BLOCK_BYTES {
-			super::agent_process::is_advisory(prefix)
+			agent_process::is_advisory(prefix)
 		} else {
-			super::agent_process::is_advisory(&self.contiguous())
+			agent_process::is_advisory(&self.contiguous())
 		}
 	}
 
@@ -3734,6 +3714,23 @@ impl Drop for ProcessQuarantine {
 			let _ = joined.recv_timeout(QUARANTINE_SHUTDOWN_WAIT);
 		}
 	}
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatgptAuthParams<'a> {
+	#[serde(rename = "type")]
+	kind: CredentialProjectionKind,
+	access_token: &'a str,
+	chatgpt_account_id: &'a str,
+	chatgpt_plan_type: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CredentialProjectionResponse {
+	#[serde(rename = "type")]
+	_kind: CredentialProjectionKind,
 }
 
 #[derive(Deserialize)]
@@ -4338,6 +4335,14 @@ impl ReadOnlyMethod {
 			Self::ThreadRead => "thread/read",
 		}
 	}
+}
+
+// The pinned app-server marks external ChatGPT login as internal. Keep its
+// wire format private to the one-shot projection into the selected child.
+#[derive(Deserialize, Serialize)]
+enum CredentialProjectionKind {
+	#[serde(rename = "chatgptAuthTokens")]
+	ChatgptAuthTokens,
 }
 
 enum ProcessGuard {
@@ -5742,15 +5747,18 @@ fn send_inbound_frame(
 				if let Some(ready) = ready {
 					ready.notify_one();
 				}
+
 				return true;
 			},
 			Err(TrySendError::Full(pending)) => {
 				frame = pending;
+
 				thread::park_timeout(Duration::from_millis(1));
 			},
 			Err(TrySendError::Disconnected(_)) => return false,
 		}
 	}
+
 	false
 }
 
@@ -5892,7 +5900,6 @@ fn pump_stdout(
 
 					complete.progress_slot = Some(slot);
 				}
-
 				if !send_inbound_frame(&sender, complete, cancelled, ready) {
 					return;
 				}
@@ -7712,6 +7719,7 @@ pub(crate) mod tests {
 			let (sender, receiver) = mpsc::sync_channel(1);
 			let exceeded = Arc::new(AtomicBool::new(false));
 			let cancelled = AtomicBool::new(false);
+
 			thread::scope(|scope| {
 				let pump = scope.spawn(|| {
 					process::pump_stdout(
@@ -7725,7 +7733,9 @@ pub(crate) mod tests {
 					);
 				});
 				let first = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+
 				assert_eq!(&first.into_contiguous()[..], b"one\n");
+
 				if cancel {
 					cancelled.store(true, Ordering::Release);
 				} else {
@@ -7739,7 +7749,9 @@ pub(crate) mod tests {
 						);
 					}
 				}
+
 				pump.join().unwrap();
+
 				assert!(!exceeded.load(Ordering::Acquire));
 			});
 		}

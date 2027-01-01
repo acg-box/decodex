@@ -6,11 +6,15 @@ use std::{
 };
 
 use serde_json::Value;
-use tokio::{runtime::Handle, sync::oneshot, task, time};
+use tokio::{
+	runtime::Handle,
+	sync::{OwnedMutexGuard, oneshot},
+	task, time,
+};
 
 use crate::{
 	agent::{AgentConfig, registration},
-	agent_capabilities::ModelCatalogPages,
+	agent_capabilities::{self, ModelCatalogPages},
 	conversation::{
 		self, AccountBinding, AccountId, AccountProcessCredential, AccountRefreshCallback,
 		AttestedAppServerLaunch, AttestedProcessChild, ConversationCredentialVault,
@@ -134,6 +138,7 @@ impl ConversationRuntime {
 		let Ok(permit) = self.inner.initial_catalog.clone().try_lock_owned() else {
 			return InitialModelCatalogResult::Unavailable;
 		};
+
 		self.catalog_with_permit(key, request, permit).await
 	}
 
@@ -150,6 +155,7 @@ impl ConversationRuntime {
 		else {
 			return InitialModelCatalogResult::Unavailable;
 		};
+
 		self.catalog_with_permit(key, request, permit).await
 	}
 
@@ -157,7 +163,7 @@ impl ConversationRuntime {
 		&self,
 		key: &str,
 		request: InitialModelCatalogRequest,
-		permit: tokio::sync::OwnedMutexGuard<()>,
+		permit: OwnedMutexGuard<()>,
 	) -> InitialModelCatalogResult {
 		let (reply, received) = oneshot::channel();
 		let mut workers = self.inner.workers.lock().await;
@@ -204,17 +210,20 @@ impl ConversationRuntime {
 			let (generation, account, revision, client) = self.agent_usage_source().await?;
 			let cwd = request.working_directory.as_str();
 			let directory = SelectedWorkingDirectory::acquire(cwd).ok()?;
+
 			if !self.inner.store.account_is_ready_at_revision(&account, revision).await.ok()? {
 				return None;
 			}
+
 			let defaults = client.initial_model_defaults(cwd).await.ok()?;
-			let catalog = crate::agent_capabilities::read_catalog(&client).await?;
+			let catalog = agent_capabilities::read_catalog(&client).await?;
 			let defaults = InitialModelDefaults {
 				configured: project_native_defaults(defaults.configured)?,
 				managed: project_native_defaults(defaults.managed)?,
 				catalog_model: catalog.default_model,
 			};
 			let (after, owner, current, _) = self.agent_usage_source().await?;
+
 			if generation != after
 				|| account != owner
 				|| revision != current
@@ -223,7 +232,9 @@ impl ConversationRuntime {
 			{
 				return None;
 			}
+
 			directory.revalidate().ok()?;
+
 			(
 				EntityId::new(account.as_str()).ok()?,
 				revision,
@@ -381,6 +392,34 @@ impl ConversationRuntime {
 	}
 }
 
+pub(crate) fn read_catalog_with_default(
+	child: &mut AttestedProcessChild,
+	provider: Option<&str>,
+	cancelled: impl Fn() -> bool,
+) -> Option<(Vec<AgentModelDto>, Option<decodex_protocol::ConversationModel>)> {
+	let (mut pages, mut cursor, deadline) =
+		(ModelCatalogPages::default(), None, Instant::now() + Duration::from_secs(8));
+
+	for _ in 0..8 {
+		if cancelled() || Instant::now() >= deadline {
+			return None;
+		}
+
+		let (page, events) = child.read_ordinary_model_page(cursor.as_deref(), provider);
+
+		child.retain_ordinary_events(events).ok()?;
+
+		let page = page.ok()?;
+
+		match pages.push(&page).ok()? {
+			Some(next) => cursor = Some(next),
+			None => return Some((pages.models, pages.default_model)),
+		}
+	}
+
+	None
+}
+
 fn stored_thread_config(
 	child: &mut AttestedProcessChild,
 	row: &Value,
@@ -424,34 +463,6 @@ fn read_catalog(
 	cancelled: impl Fn() -> bool,
 ) -> Option<Vec<AgentModelDto>> {
 	read_catalog_with_default(child, None, cancelled).map(|(models, _)| models)
-}
-
-pub(crate) fn read_catalog_with_default(
-	child: &mut AttestedProcessChild,
-	provider: Option<&str>,
-	cancelled: impl Fn() -> bool,
-) -> Option<(Vec<AgentModelDto>, Option<decodex_protocol::ConversationModel>)> {
-	let (mut pages, mut cursor, deadline) =
-		(ModelCatalogPages::default(), None, Instant::now() + Duration::from_secs(8));
-
-	for _ in 0..8 {
-		if cancelled() || Instant::now() >= deadline {
-			return None;
-		}
-
-		let (page, events) = child.read_ordinary_model_page(cursor.as_deref(), provider);
-
-		child.retain_ordinary_events(events).ok()?;
-
-		let page = page.ok()?;
-
-		match pages.push(&page).ok()? {
-			Some(next) => cursor = Some(next),
-			None => return Some((pages.models, pages.default_model)),
-		}
-	}
-
-	None
 }
 
 fn project_native_defaults(value: NativeExecutionDefaults) -> Option<InitialExecutionDefaults> {

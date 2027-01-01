@@ -1,7 +1,5 @@
 //! Connect to the selected local service from the desktop startup worker.
 
-#[cfg(test)] mod tests;
-
 use std::{
 	env,
 	io::Read as _,
@@ -17,25 +15,26 @@ use decodex_components::{ComponentStore, RuntimeLock};
 use decodex_protocol::{
 	ClientProfile, RetainedSession, RetainedSessionFailure, SessionCancellation,
 };
-use tokio::runtime::Builder;
 
-const PROFILE_ROOT: &str = "DECODEX_CLIENT_PROFILE";
 pub(crate) const INSTALL_CODEX: &str = "Install Codex App Server";
 
+const PROFILE_ROOT: &str = "DECODEX_CLIENT_PROFILE";
+
 /// Show an installation action only for the explicit component setup prompt.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) struct Recovery {
 	pub label: &'static str,
 	pub install: bool,
 }
 
-pub(crate) fn recovery(message: &str) -> Recovery {
-	let install = message.starts_with(INSTALL_CODEX);
-	Recovery { label: if install { INSTALL_CODEX } else { "Retry" }, install }
-}
-
 pub(crate) struct Connection {
 	pub profile: ClientProfile,
+}
+
+pub(crate) fn recovery(message: &str) -> Recovery {
+	let install = message.starts_with(INSTALL_CODEX);
+
+	Recovery { label: if install { INSTALL_CODEX } else { "Retry" }, install }
 }
 
 pub(crate) fn connect() -> Result<Connection, String> {
@@ -43,7 +42,7 @@ pub(crate) fn connect() -> Result<Connection, String> {
 	let helper = env::current_exe().ok().as_deref().and_then(bundled_helper);
 	let (profile, helper) = select_profile(root.as_deref(), helper)?;
 	let config = profile.retained_session_config().map_err(connection_error)?;
-	let runtime = Builder::new_current_thread()
+	let runtime = tokio::runtime::Builder::new_current_thread()
 		.enable_all()
 		.build()
 		.map_err(|error| format!("Could not start the local client. {error}"))?;
@@ -51,7 +50,6 @@ pub(crate) fn connect() -> Result<Connection, String> {
 		runtime.block_on(async {
 			let session =
 				RetainedSession::connect(config.clone(), None, SessionCancellation::new()).await?;
-
 			// The service client opens its own session on its long-lived runtime.
 			let _ = session.close().await;
 
@@ -67,19 +65,39 @@ pub(crate) fn connect() -> Result<Connection, String> {
 
 			// Another launch may have acquired the endpoint lock before it published the socket.
 			let mut result = probe();
+
 			for delay in [100, 250, 500, 1_000] {
 				if result != Err(RetainedSessionFailure::LocalEndpointUnavailable) {
 					break;
 				}
+
 				thread::sleep(Duration::from_millis(delay));
+
 				result = probe();
 			}
+
 			result.map_err(connection_error)?;
 		},
 		(Err(error), _) => return Err(connection_error(error)),
 	}
 
 	Ok(Connection { profile })
+}
+
+/// Run only when the user requests installation or repair.
+pub(crate) fn install_codex() -> Result<(), String> {
+	if env::var_os(PROFILE_ROOT).is_some() {
+		return Err("Component installation is disabled for an explicit profile.".into());
+	}
+
+	let store = ComponentStore::for_user()?;
+	let lock = RuntimeLock::embedded()?;
+
+	match store.installed(&lock) {
+		Ok(Some(_)) => Ok(()),
+		Ok(None) => store.ensure(&lock, |_| {}).map(|_| ()),
+		Err(_) => store.reinstall(&lock, |_| {}).map(|_| ()),
+	}
 }
 
 fn select_profile(
@@ -125,21 +143,6 @@ fn check_codex(store: &ComponentStore, lock: &RuntimeLock) -> Result<(), String>
 	}
 }
 
-/// Run only when the user requests installation or repair.
-pub(crate) fn install_codex() -> Result<(), String> {
-	if env::var_os(PROFILE_ROOT).is_some() {
-		return Err("Component installation is disabled for an explicit profile.".into());
-	}
-	let store = ComponentStore::for_user()?;
-	let lock = RuntimeLock::embedded()?;
-
-	match store.installed(&lock) {
-		Ok(Some(_)) => Ok(()),
-		Ok(None) => store.ensure(&lock, |_| {}).map(|_| ()),
-		Err(_) => store.reinstall(&lock, |_| {}).map(|_| ()),
-	}
-}
-
 fn start_service(mut command: Command) -> Result<(), String> {
 	let (notify, bound) = mpsc::channel();
 
@@ -159,12 +162,15 @@ fn start_service(mut command: Command) -> Result<(), String> {
 				Ok(child) => child,
 				Err(error) => {
 					let _ = notify.send(Err(format!("Could not start the local service. {error}")));
+
 					return;
 				},
 			};
+
 			if let Some(mut status) = child.stdout.take() {
 				let _ = status.read_exact(&mut [0]);
 			}
+
 			let _ = notify.send(Ok(()));
 			let _ = child.wait();
 		})
@@ -174,3 +180,5 @@ fn start_service(mut command: Command) -> Result<(), String> {
 		.recv_timeout(Duration::from_secs(15))
 		.map_err(|_| "The local service did not start in time. Try again.")?
 }
+
+#[cfg(test)] mod tests;

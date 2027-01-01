@@ -1,16 +1,19 @@
 //! Service diagnostics. Only the protocol's bounded doctor report can reach the clipboard.
+use nsh_core::prelude::{
+	self, AnyElement, Element as _, FontWeight, Interactive as _, IntoElement as _,
+	ParentElement as _, Signal, Styled as _, View,
+};
+
+use crate::{
+	motion,
+	settings::{self, Client, Request, Tab},
+	startup, timeline,
+};
 use decodex_protocol::{
 	AppServerCapability, CURRENT_VERSION, CodexDiagnosticIssue, DoctorCheck, DoctorClient,
 	DoctorComponent, DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
 	NativeProcessDiagnostics, ProtocolVersion,
 };
-use nsh_core::prelude::{
-	AnyElement, Element, FontWeight, Interactive, IntoElement, ParentElement, Styled, View,
-	computed, dynamic, px, relative, rgb, untracked, view,
-};
-
-use super::{Client, Request, actions, body, card, choice_button, column, divided, note, row};
-use crate::motion::scroll;
 
 const HEALTH_CORE_COMPONENTS: [DoctorComponent; 8] = [
 	DoctorComponent::Configuration,
@@ -28,7 +31,6 @@ const SIMULATIONS: [DoctorComponent; 4] = [
 	DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive),
 	DoctorComponent::AppServerCapability(AppServerCapability::NativeCollaboration),
 ];
-
 const SIMULATION_SCOPE: &str =
 	"These tests use temporary data and simulated replies. They do not use your account quota.";
 const SERVICE_CHECKS_UNAVAILABLE: &str = "The connected Decodex service does not provide Codex check results. Restart Decodex with the updated service, then run checks again.";
@@ -41,6 +43,17 @@ enum Tone {
 	Warning,
 	Error,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum State {
+	Offline,
+	Reconnecting,
+	Connecting,
+	Loading,
+	Refused,
+	Ready,
+}
+
 struct HealthPresentation {
 	label: &'static str,
 	detail: &'static str,
@@ -50,9 +63,10 @@ struct HealthPresentation {
 pub(super) fn panel(client: Client) -> View {
 	// Rebuild the request owner when the connection changes. A result from the previous
 	// session must not replace the report for the current service.
-	view().flex_1().min_h(px(0.)).child(dynamic(move || {
+	prelude::view().flex_1().min_h(prelude::px(0.)).child(prelude::dynamic(move || {
 		let connected = client.connected.get();
-		untracked(move || session(client, connected))
+
+		prelude::untracked(move || session(client, connected))
 	}))
 }
 
@@ -62,8 +76,10 @@ fn session(client: Client, connected: bool) -> View {
 		if !connected {
 			return;
 		}
+
 		request.run("Running checks…", async move {
 			let profile = client.profile.get().ok_or("Cannot connect to local services.")?;
+
 			crate::background(async move { DoctorClient::new(profile).query().await })
 				.await
 				.ok()
@@ -71,43 +87,58 @@ fn session(client: Client, connected: bool) -> View {
 				.ok_or_else(|| "Could not update the report. Run checks again.".into())
 		});
 	};
+
 	refresh();
-	let pending = computed(move || request.active());
-	let state = computed(move || report_state(client, request));
-	let copy = crate::timeline::copy_button("Copy report", move || {
+
+	let pending = prelude::computed(move || request.active());
+	let state = prelude::computed(move || report_state(client, request));
+	let copy = timeline::copy_button("Copy report", move || {
 		let value = request.data.with_untracked(|r| report_text(state.get_untracked(), r.as_ref()));
+
 		(value, move |error| client.error(error))
 	})
 	.disabled(move || pending.get())
 	.focusable(move || !pending.get())
-	.opacity(move || if pending.get() { 0.45f32 } else { 1. });
-	let controls = actions().child(copy).child(if connected {
+	.opacity(move || if pending.get() { 0.45_f32 } else { 1. });
+	let controls = settings::actions().child(copy).child(if connected {
 		super::page_refresh("Run diagnostic checks", pending, refresh).into_element()
 	} else {
-		dynamic(move || {
+		prelude::dynamic(move || {
 			let error = client.connection_error.get().unwrap_or_default();
-			let recovery = crate::startup::recovery(&error);
-			choice_button(recovery.label, recovery.label, false, move || {
+			let recovery = startup::recovery(&error);
+
+			settings::choice_button(recovery.label, recovery.label, false, move || {
 				client.connect(recovery.install)
 			})
 			.disabled(client.connecting.get())
 		})
 		.into_element()
 	});
-	let header = view().w_full().flex_none().px(px(24.)).pt(px(16.)).items_center().child(
-		actions()
+	let header = prelude::view()
+		.w_full()
+		.flex_none()
+		.px(prelude::px(24.))
+		.pt(prelude::px(16.))
+		.items_center()
+		.child(
+			settings::actions()
+				.w_full()
+				.max_w(prelude::px(620.))
+				.justify_between()
+				.child(super::page_title(Tab::Diagnostics))
+				.child(controls),
+		);
+	let reveal = motion::extent(move || if state.get() == State::Loading { 0. } else { 1. }, 160.);
+	let content = motion::scroll().flex_1().min_h(prelude::px(0.)).child(
+		prelude::view()
 			.w_full()
-			.max_w(px(620.))
-			.justify_between()
-			.child(super::page_title(super::Tab::Diagnostics))
-			.child(controls),
-	);
-	let reveal =
-		crate::motion::extent(move || if state.get() == State::Loading { 0. } else { 1. }, 160.);
-	let content = scroll().flex_1().min_h(px(0.)).child(
-		view().w_full().px(px(24.)).pt(px(16.)).pb(px(24.)).items_center().child(dynamic(
-			move || {
+			.px(prelude::px(24.))
+			.pt(prelude::px(16.))
+			.pb(prelude::px(24.))
+			.items_center()
+			.child(prelude::dynamic(move || {
 				let state = state.get();
+
 				request.data.with(|r| {
 					report_content(
 						state,
@@ -116,20 +147,10 @@ fn session(client: Client, connected: bool) -> View {
 						reveal,
 					)
 				})
-			},
-		)),
+			})),
 	);
-	view().flex_1().min_h(px(0.)).child(header).child(content)
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
-	Offline,
-	Reconnecting,
-	Connecting,
-	Loading,
-	Refused,
-	Ready,
+	prelude::view().flex_1().min_h(prelude::px(0.)).child(header).child(content)
 }
 
 fn report_state(client: Client, request: Request<DoctorReport>) -> State {
@@ -150,11 +171,13 @@ fn report_state(client: Client, request: Request<DoctorReport>) -> State {
 
 fn report_text(state: State, report: Option<&DoctorReport>) -> String {
 	let heading = format!("Decodex diagnostics\nReport state: {state:?}\n");
+
 	if let Some(report) = report
 		&& let Ok(json) = serde_json::to_string_pretty(report)
 	{
 		return heading + &json;
 	}
+
 	format!(
 		"{heading}App version: {}\nApp protocol: {}\nNo service report is available.",
 		env!("CARGO_PKG_VERSION"),
@@ -175,29 +198,34 @@ fn report_content(
 	state: State,
 	report: Option<&DoctorReport>,
 	error: Option<&str>,
-	reveal: nsh_core::prelude::Signal<f32>,
+	reveal: Signal<f32>,
 ) -> View {
-	let page = column().max_w(px(620.)).child(connection(state, report, error));
+	let page = settings::column().max_w(prelude::px(620.)).child(connection(state, report, error));
+
 	if state == State::Loading {
 		return page;
 	}
-	let mut sections = column().opacity(move || reveal.get());
+
+	let mut sections = settings::column().opacity(move || reveal.get());
 	let mut versions = vec![
 		value_row("App version", env!("CARGO_PKG_VERSION").into()),
 		value_row("App protocol", protocol_version(CURRENT_VERSION)),
 	];
+
 	if let Some(report) = report {
 		sections = sections
 			.child(checks("Codex capabilities", &codex_checks(), report))
 			.child(checks("Simulations", &SIMULATIONS, report))
 			.child(checks("Local services", &HEALTH_CORE_COMPONENTS, report))
 			.child(section("Agent process", process(report.native_process())));
+
 		versions.extend([
 			value_row("Report protocol", protocol_version(report.version())),
 			value_row("Server identity", report.server_id().as_str().into()),
 		]);
 	}
-	page.child(sections.child(section("Versions and identity", divided(versions))))
+
+	page.child(sections.child(section("Versions and identity", settings::divided(versions))))
 }
 
 fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) -> View {
@@ -207,7 +235,7 @@ fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) 
 		State::Offline => ("Disconnected", Tone::Warning),
 		_ => ("Online", Tone::Success),
 	};
-	let mut rows = vec![row("Service connection", "", badge(label, tone)).into_element()];
+	let mut rows = vec![settings::row("Service connection", "", badge(label, tone)).into_element()];
 	let status = match state {
 		State::Connecting => Some("Decodex is connecting to the local service."),
 		State::Reconnecting =>
@@ -218,18 +246,21 @@ fn connection(state: State, report: Option<&DoctorReport>, error: Option<&str>) 
 		State::Refused => Some("Could not load the report. Run checks again."),
 		State::Ready | State::Loading => None,
 	};
+
 	if let Some(message) = status {
-		rows.push(body(message).selectable(true).py(px(7.)).into_element());
+		rows.push(settings::body(message).selectable(true).py(prelude::px(7.)).into_element());
 	} else if let Some(report) = report {
 		for (title, detail) in issues(report) {
-			rows.push(super::label(title, detail).py(px(6.)).into_element());
+			rows.push(super::label(title, detail).py(prelude::px(6.)).into_element());
 		}
 	}
-	card(divided(rows))
+
+	settings::card(settings::divided(rows))
 }
 
 fn issues(report: &DoctorReport) -> Vec<(&'static str, &'static str)> {
 	let mut issues = Vec::new();
+
 	for check in report.checks() {
 		let issue = match check.status {
 			DoctorStatus::Ready
@@ -244,26 +275,41 @@ fn issues(report: &DoctorReport) -> Vec<(&'static str, &'static str)> {
 			DoctorStatus::Unknown(issue) | DoctorStatus::Unavailable(issue) =>
 				issue_description(issue),
 		};
+
 		if !issues.contains(&issue) {
 			issues.push(issue);
 		}
 	}
+
 	issues
 }
 
 fn section(title: &'static str, rows: View) -> View {
-	view()
+	prelude::view()
 		.w_full()
-		.min_w(px(0.))
-		.gap(px(8.))
-		.child(body(title).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).px(px(12.)))
-		.child(card(rows))
+		.min_w(prelude::px(0.))
+		.gap(prelude::px(8.))
+		.child(
+			settings::body(title)
+				.text_size(prelude::px(12.))
+				.font_weight(FontWeight::SEMIBOLD)
+				.px(prelude::px(12.)),
+		)
+		.child(settings::card(rows))
 }
 
 fn value_row(label: &'static str, value: String) -> AnyElement {
-	row(label, "", note(value).line_height(px(18.)).max_w(relative(0.65)).truncate().text_right())
-		.min_h(px(30.))
-		.into_element()
+	settings::row(
+		label,
+		"",
+		settings::note(value)
+			.line_height(prelude::px(18.))
+			.max_w(prelude::relative(0.65))
+			.truncate()
+			.text_right(),
+	)
+	.min_h(prelude::px(30.))
+	.into_element()
 }
 
 fn process(value: Option<&NativeProcessDiagnostics>) -> View {
@@ -273,7 +319,7 @@ fn process(value: Option<&NativeProcessDiagnostics>) -> View {
 			resident_memory_bytes,
 			physical_footprint_bytes,
 		}) =>
-			return divided(vec![
+			return settings::divided(vec![
 				value_row("Process ID", process_id.to_string()),
 				value_row("Resident memory", native_memory_summary(*resident_memory_bytes)),
 				value_row("Physical footprint", native_memory_summary(*physical_footprint_bytes)),
@@ -285,13 +331,15 @@ fn process(value: Option<&NativeProcessDiagnostics>) -> View {
 		Some(NativeProcessDiagnostics::Unavailable) =>
 			"Process details unavailable. Refresh to retry.",
 	};
-	view().min_h(px(30.)).justify_center().child(note(message))
+
+	prelude::view().min_h(prelude::px(30.)).justify_center().child(settings::note(message))
 }
 
 fn badge(label: &'static str, tone: Tone) -> View {
 	let color = move || {
 		let colors = super::palette();
-		rgb(match tone {
+
+		prelude::rgb(match tone {
 			Tone::Neutral => colors.text_muted,
 			Tone::Info => colors.status_info,
 			Tone::Success => colors.status_success,
@@ -299,18 +347,19 @@ fn badge(label: &'static str, tone: Tone) -> View {
 			Tone::Error => colors.status_error,
 		})
 	};
-	actions()
+
+	settings::actions()
 		.flex_none()
-		.gap(px(4.))
+		.gap(prelude::px(4.))
 		.child(
-			view()
-				.w(px(10.))
-				.h(px(18.))
+			prelude::view()
+				.w(prelude::px(10.))
+				.h(prelude::px(18.))
 				.items_center()
 				.justify_center()
-				.child(view().size(px(6.)).rounded(px(3.)).bg(color)),
+				.child(prelude::view().size(prelude::px(6.)).rounded(prelude::px(3.)).bg(color)),
 		)
-		.child(note(label).line_height(px(18.)))
+		.child(settings::note(label).line_height(prelude::px(18.)))
 }
 
 fn checks(title: &'static str, components: &[DoctorComponent], report: &DoctorReport) -> View {
@@ -319,31 +368,36 @@ fn checks(title: &'static str, components: &[DoctorComponent], report: &DoctorRe
 			.iter()
 			.filter(|c| matches!(c, DoctorComponent::AppServerCapability(_)))
 			.all(|c| report.check(*c).is_some_and(service_did_not_report));
-	let mut list = view().w_full();
+	let mut list = prelude::view().w_full();
+
 	if components == SIMULATIONS {
-		list = list.child(note(SIMULATION_SCOPE).py(px(6.)));
+		list = list.child(settings::note(SIMULATION_SCOPE).py(prelude::px(6.)));
 	} else if no_live_results {
-		list = list.child(note(SERVICE_CHECKS_UNAVAILABLE).py(px(6.)));
+		list = list.child(settings::note(SERVICE_CHECKS_UNAVAILABLE).py(prelude::px(6.)));
 	}
+
 	let rows = components
 		.iter()
 		.copied()
 		.map(|component| {
 			let check = report.check(component);
 			let mut p = check_presentation(component, check);
+
 			if (no_live_results && component != DoctorComponent::PluginReadiness)
 				|| (components == HEALTH_CORE_COMPONENTS
 					&& !matches!(p.tone, Tone::Error | Tone::Warning))
 			{
 				p.detail = "";
 			}
-			row(component_title(component, check), p.detail, badge(p.label, p.tone))
-				.min_h(px(30.))
+
+			settings::row(component_title(component, check), p.detail, badge(p.label, p.tone))
+				.min_h(prelude::px(30.))
 				.items_start()
 				.into_element()
 		})
 		.collect();
-	section(title, list.child(divided(rows)))
+
+	section(title, list.child(settings::divided(rows)))
 }
 
 fn component_label(component: DoctorComponent) -> &'static str {
@@ -654,50 +708,68 @@ fn issue_description(issue: DoctorIssue) -> (&'static str, &'static str) {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::{
+		client::tests,
+		settings::diagnostics::{
+			self, AppServerCapability, CURRENT_VERSION, CodexDiagnosticIssue, DoctorCheck,
+			DoctorComponent, DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
+			HEALTH_CORE_COMPONENTS, Request, SIMULATIONS, State, Tone,
+		},
+	};
 
 	#[test]
 	fn a_refresh_keeps_the_previous_results_in_place_until_the_response() {
-		crate::client::tests::run(|client| {
+		tests::run(|client| {
 			let request = Request::new();
+
 			client.connected.set(true);
 			request.busy.set(Some("Running checks…"));
-			assert_eq!(report_state(client, request), State::Loading);
+
+			assert_eq!(diagnostics::report_state(client, request), State::Loading);
+
 			let report = DoctorReport::new(
 				decodex_protocol::ServerId::new("service").unwrap(),
 				CURRENT_VERSION,
 				vec![DoctorCheck::new(DoctorComponent::Configuration, DoctorStatus::Ready)],
 			)
 			.unwrap();
+
 			request.data.set(Some(report));
 			request.busy.set(None);
-			assert_eq!(report_state(client, request), State::Ready);
+
+			assert_eq!(diagnostics::report_state(client, request), State::Ready);
+
 			request.busy.set(Some("Running checks…"));
+
 			assert!(request.active());
-			assert_eq!(report_state(client, request), State::Ready);
+			assert_eq!(diagnostics::report_state(client, request), State::Ready);
+
 			request.error.set(Some("Offline".into()));
 			request.busy.set(None);
-			assert_eq!(report_state(client, request), State::Refused);
+
+			assert_eq!(diagnostics::report_state(client, request), State::Refused);
 			assert!(request.data.with(Option::is_some));
 		});
 	}
 
 	#[test]
 	fn display_order_accounts_for_each_protocol_component_once() {
-		let all = codex_checks()
+		let all = diagnostics::codex_checks()
 			.into_iter()
 			.chain(SIMULATIONS)
 			.chain(HEALTH_CORE_COMPONENTS)
 			.collect::<Vec<_>>();
+
 		assert_eq!(all.len(), DoctorComponent::ALL.len());
 		assert!(DoctorComponent::ALL.iter().all(|component| all.contains(component)));
-		assert_eq!(native_memory_summary(Some(1_572_864)), "1.5 MiB");
-		assert_eq!(native_memory_summary(None), "Not reported");
+		assert_eq!(diagnostics::native_memory_summary(Some(1_572_864)), "1.5 MiB");
+		assert_eq!(diagnostics::native_memory_summary(None), "Not reported");
 	}
 
 	#[test]
 	fn disconnected_copy_has_no_previous_report_or_private_error_text() {
-		let copied = report_text(State::Offline, None);
+		let copied = diagnostics::report_text(State::Offline, None);
+
 		assert!(copied.starts_with("Decodex diagnostics\nReport state: Offline\n"));
 		assert!(copied.contains("No service report is available."));
 	}
@@ -708,7 +780,7 @@ mod tests {
 			let component = DoctorComponent::AppServerCapability(capability);
 			let check = DoctorCheck::new(component, status).with_codex_issue(issue);
 
-			check_presentation(component, Some(&check))
+			diagnostics::check_presentation(component, Some(&check))
 		};
 		let passed = present(AppServerCapability::ThreadSearch, DoctorStatus::Ready, None);
 		let archiving = present(
@@ -762,31 +834,37 @@ mod tests {
 				});
 
 			assert_eq!(
-				component_title(component, Some(&check)).contains("2 of 4 enabled"),
+				diagnostics::component_title(component, Some(&check)).contains("2 of 4 enabled"),
 				!partial
 			);
 
-			let state = check_presentation(component, Some(&check));
+			let state = diagnostics::check_presentation(component, Some(&check));
 
 			assert_eq!(state.label, label);
 			assert!(!state.detail.is_empty());
 			assert!(!state.detail.contains("required"));
+
 			if matches!(egm, EgmStatus::Disabled | EgmStatus::Missing) {
 				assert!(matches!(state.tone, Tone::Neutral));
 			}
+
 			let report = DoctorReport::new(
 				decodex_protocol::ServerId::new("plugins").unwrap(),
 				CURRENT_VERSION,
 				vec![check],
 			)
 			.unwrap();
-			assert!(issues(&report).is_empty());
+
+			assert!(diagnostics::issues(&report).is_empty());
 		}
 
 		let check = DoctorCheck::new(component, DoctorStatus::Unknown(DoctorIssue::Plugin))
 			.with_codex_issue(Some(CodexDiagnosticIssue::NoActiveProcess));
 
-		assert_eq!(check_presentation(component, Some(&check)).label, "Needs a session");
+		assert_eq!(
+			diagnostics::check_presentation(component, Some(&check)).label,
+			"Needs a session"
+		);
 	}
 
 	#[test]
@@ -801,7 +879,7 @@ mod tests {
 		]) {
 			let sample = DoctorCheck::new(component, DoctorStatus::Ready)
 				.with_evidence(DoctorEvidence::Simulation);
-			let state = check_presentation(component, Some(&sample));
+			let state = diagnostics::check_presentation(component, Some(&sample));
 
 			assert_eq!(state.label, "Passed");
 			assert!(state.detail.contains(detail));
@@ -815,7 +893,8 @@ mod tests {
 			checks,
 		)
 		.unwrap();
-		let text = report_text(State::Ready, Some(&report));
+		let text = diagnostics::report_text(State::Ready, Some(&report));
+
 		assert_eq!(text.matches("simulation").count(), SIMULATIONS.len());
 
 		let component = DoctorComponent::AppServerCapability(AppServerCapability::ThreadArchive);
@@ -823,7 +902,7 @@ mod tests {
 			DoctorCheck::new(component, DoctorStatus::Unavailable(DoctorIssue::Simulation))
 				.with_evidence(DoctorEvidence::Simulation)
 				.with_codex_issue(Some(CodexDiagnosticIssue::CheckTimedOut));
-		let presentation = check_presentation(component, Some(&failed));
+		let presentation = diagnostics::check_presentation(component, Some(&failed));
 
 		assert_eq!(presentation.label, "Timed out");
 		assert!(presentation.detail.contains("simulation"));

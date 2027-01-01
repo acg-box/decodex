@@ -21,7 +21,25 @@ use crate::{
 	},
 	conversation::ConversationRuntime,
 };
+use decodex_codex::app_server_client::NativeProviderRefusal;
 use decodex_protocol::AgentModelSettingsResult;
+
+pub(super) fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
+	let log = OpenOptions::new()
+		.create(true)
+		.append(true)
+		.open(home.join("desktop.log"))
+		.expect("open desktop log");
+	let error = log.try_clone().expect("clone desktop log");
+
+	Command::new(binary)
+		.current_dir(home)
+		.stdout(log)
+		.stderr(error)
+		.kill_on_drop(true)
+		.spawn()
+		.expect("launch explicit desktop executable")
+}
 
 pub(super) async fn check(
 	client: &AgentClient,
@@ -174,23 +192,6 @@ pub(super) async fn seed_history(client: &AgentClient, account: &AccountId) -> S
 	recap_socket::settled(client).await
 }
 
-pub(super) fn launch_desktop(binary: &OsStr, home: &Path) -> Child {
-	let log = OpenOptions::new()
-		.create(true)
-		.append(true)
-		.open(home.join("desktop.log"))
-		.expect("open desktop log");
-	let error = log.try_clone().expect("clone desktop log");
-
-	Command::new(binary)
-		.current_dir(home)
-		.stdout(log)
-		.stderr(error)
-		.kill_on_drop(true)
-		.spawn()
-		.expect("launch explicit desktop executable")
-}
-
 async fn prepare_external_writer(
 	runtime: &ConversationRuntime,
 	home: &Path,
@@ -258,25 +259,30 @@ async fn prepare_provider_recovery(
 		original.replacen("model_provider=\"fixture\"", "model_provider=\"current\"", 1),
 		definition
 	);
-
 	let (_, native) = runtime.agent_catalog_client().expect("fixture native client");
 	let missing = changed.replace(&format!("[model_providers.fixture]{definition}"), "");
+
 	assert!(!missing.contains("[model_providers.fixture]"));
+
 	for (config, available) in [(changed, true), (missing, false)] {
 		fs::write(&path, config).expect("change only the isolated provider");
+
 		native
 			.request("thread/unsubscribe", serde_json::json!({"threadId":thread}))
 			.await
 			.expect("unsubscribe idle fixture chat");
+
 		time::timeout(Duration::from_secs(5), async {
 			loop {
 				let read = native
 					.thread_read(serde_json::json!({"threadId":thread}))
 					.await
 					.expect("fixture chat status");
+
 				if read["thread"]["status"]["type"] == "notLoaded" {
 					break;
 				}
+
 				time::sleep(Duration::from_millis(25)).await;
 			}
 		})
@@ -285,6 +291,7 @@ async fn prepare_provider_recovery(
 
 		let resumed =
 			native.thread_resume(serde_json::json!({"threadId":thread,"excludeTurns":true})).await;
+
 		if available {
 			assert_eq!(
 				resumed.expect("a changed default preserves the saved provider")["modelProvider"],
@@ -294,10 +301,11 @@ async fn prepare_provider_recovery(
 		} else {
 			assert!(resumed.is_err());
 			assert!(matches!(native.provider_refusal(thread),
-                Some(decodex_codex::app_server_client::NativeProviderRefusal::NotConfigured {model_provider})
+                Some(NativeProviderRefusal::NotConfigured{model_provider})
                     if model_provider == "fixture"));
 		}
 	}
+
 	time::timeout(Duration::from_secs(10), async {
 		loop {
 			if matches!(

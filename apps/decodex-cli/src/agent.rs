@@ -1,5 +1,7 @@
 //! Agent work client over the same-UID service protocol.
 
+mod work;
+
 use std::{
 	fmt::Write as _,
 	fs::{self, File},
@@ -7,7 +9,6 @@ use std::{
 	path::{Path, PathBuf},
 };
 
-mod work;
 use clap::Subcommand;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -20,12 +21,13 @@ use decodex_protocol::{
 	IdempotencyKey, MAX_AGENT_PENDING_EVENTS, MAX_AGENT_SNAPSHOT_BYTES, MAX_AGENT_WORK_ITEMS,
 	MAX_HISTORY_INLINE_BYTES, PermissionMode, WireText,
 };
+use work::Lookup;
 
 /// Explicit Agent operations. Execution stays inside the service.
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 pub enum AgentCommand {
 	/// Find work by title, project or status. Supply --id for exact evidence.
-	Work(work::Lookup),
+	Work(Lookup),
 	/// Apply one authorized Work command from a JSON file as the local user.
 	WorkManage {
 		#[arg(long)]
@@ -303,8 +305,6 @@ fn wire_identity(value: String) -> Result<WireText, &'static str> {
 }
 
 fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'static str> {
-	let identity =
-		|value: String| EntityId::new(value).map_err(|_| "invalid work or account identity");
 	let (action, key) = match command {
 		AgentCommand::Schedule { agent_id, wake_file, idempotency_key } => {
 			let wake = read_json_command(
@@ -340,16 +340,8 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 		},
 		AgentCommand::DiscardEmpty { work_id, idempotency_key } =>
 			(AgentActionDto::DiscardEmptyWork { work_id: identity(work_id)? }, idempotency_key),
-		AgentCommand::CancelRetry { work_id, event_id, idempotency_key } => {
-			if event_id <= 0 {
-				return Err("retry cancellation requires a positive event identity");
-			}
-
-			(
-				AgentActionDto::CancelCapacityRetry { work_id: identity(work_id)?, event_id },
-				idempotency_key,
-			)
-		},
+		AgentCommand::CancelRetry { work_id, event_id, idempotency_key } =>
+			(cancel_retry_action(work_id, event_id)?, idempotency_key),
 		AgentCommand::Answer { work_id, event_id, idempotency_key, response_json } =>
 			(answer_action(work_id, event_id, response_json)?, idempotency_key),
 		AgentCommand::Start {
@@ -397,22 +389,8 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 			},
 			idempotency_key,
 		),
-		AgentCommand::Ingest { work_id, source_event_id, idempotency_key, payload, file } => {
-			let payload = match (payload, file) {
-				(Some(payload), None) => payload,
-				(None, Some(path)) => read_result_file(path)?,
-				_ => return Err("supply result text or one result file"),
-			};
-
-			(
-				AgentActionDto::AutomationResult {
-					work_id: identity(work_id)?,
-					source_event_id: wire_identity(source_event_id)?,
-					payload: input_text(payload)?,
-				},
-				idempotency_key,
-			)
-		},
+		AgentCommand::Ingest { work_id, source_event_id, idempotency_key, payload, file } =>
+			(ingest_action(work_id, source_event_id, payload, file)?, idempotency_key),
 		AgentCommand::WorkManage { agent_id, command_file, idempotency_key } => {
 			let command = read_json_command(
 				&command_file,
@@ -420,6 +398,7 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 				"Work command exceeds 64 KiB",
 				"Invalid Work command JSON",
 			)?;
+
 			(AgentActionDto::ManageWork { agent_id: identity(agent_id)?, command }, idempotency_key)
 		},
 		AgentCommand::Work(_) | AgentCommand::Status | AgentCommand::Request { .. } => {
@@ -428,6 +407,37 @@ fn prepare(command: AgentCommand) -> Result<(AgentActionDto, IdempotencyKey), &'
 	};
 
 	Ok((action, command_key(key)?))
+}
+
+fn identity(value: String) -> Result<EntityId, &'static str> {
+	EntityId::new(value).map_err(|_| "invalid work or account identity")
+}
+
+fn cancel_retry_action(work_id: String, event_id: i64) -> Result<AgentActionDto, &'static str> {
+	if event_id <= 0 {
+		return Err("retry cancellation requires a positive event identity");
+	}
+
+	Ok(AgentActionDto::CancelCapacityRetry { work_id: identity(work_id)?, event_id })
+}
+
+fn ingest_action(
+	work_id: String,
+	source_event_id: String,
+	payload: Option<String>,
+	file: Option<PathBuf>,
+) -> Result<AgentActionDto, &'static str> {
+	let payload = match (payload, file) {
+		(Some(payload), None) => payload,
+		(None, Some(path)) => read_result_file(path)?,
+		_ => return Err("supply result text or one result file"),
+	};
+
+	Ok(AgentActionDto::AutomationResult {
+		work_id: identity(work_id)?,
+		source_event_id: wire_identity(source_event_id)?,
+		payload: input_text(payload)?,
+	})
 }
 
 fn read_json_command<T>(

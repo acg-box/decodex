@@ -52,10 +52,10 @@ impl ModelCatalogPages {
 			{
 				return Err(());
 			}
-
 			if entry["multiAgentVersion"] == "v2" {
 				self.board_models.insert(model.model.as_str().to_owned());
 			}
+
 			self.models.push(model);
 		}
 

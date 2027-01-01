@@ -81,9 +81,11 @@ pub(crate) fn ordinary(row: &Value) -> Option<AgentTimelineContent> {
 		} else {
 			decodex_protocol::agent_answer_pairs(&source, &text)
 		};
+
 		(text, truncated, answers)
 	} else {
 		let (text, truncated) = visible_text(&source);
+
 		(text, truncated, Vec::new())
 	};
 	let turn_id = id(&row["turnId"])?;
@@ -122,6 +124,27 @@ pub(crate) fn is_work_instruction(item: &Value) -> bool {
 		&& item["namespace"] == "decodex"
 		&& item["name"] == "work_instruction"
 }
+
+/// Enrich copies after native and observed items are reconciled. The store only sees boundaries.
+pub(crate) fn apply_mcp_progress<'a>(
+	client: &AppServerClient,
+	thread: &str,
+	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
+	observed: &'a mut [AgentActivityDto],
+) {
+	let native = contents.filter_map(|content| match content {
+		AgentTimelineContent::Item { activity, .. } => activity.as_mut(),
+		_ => None,
+	});
+
+	for activity in native.chain(observed) {
+		if activity.kind == "mcpToolCall" && activity.status == "running" {
+			activity.mcp_progress =
+				client.mcp_progress(thread, &activity.turn_id, &activity.item_id);
+		}
+	}
+}
+
 pub(crate) async fn read<F, Fut>(
 	store: Option<&SqliteStore>,
 	source: F,
@@ -353,10 +376,10 @@ fn turn_boundary(row: &Value) -> Option<AgentTimelineContent> {
 	} else {
 		(None, None)
 	};
-
 	let timestamp = |value: &Value| {
 		value.as_i64().filter(|time| *time > 0).and_then(|time| time.checked_mul(1_000_000))
 	};
+
 	Some(AgentTimelineContent::TurnBoundary {
 		turn_id: id(&row["turn_id"])?,
 		completed,
@@ -598,26 +621,6 @@ async fn project_native_page(
 	);
 
 	Ok(page)
-}
-
-/// Enrich copies after native and observed items are reconciled. The store only sees boundaries.
-pub(crate) fn apply_mcp_progress<'a>(
-	client: &AppServerClient,
-	thread: &str,
-	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
-	observed: &'a mut [AgentActivityDto],
-) {
-	let native = contents.filter_map(|content| match content {
-		AgentTimelineContent::Item { activity, .. } => activity.as_mut(),
-		_ => None,
-	});
-
-	for activity in native.chain(observed) {
-		if activity.kind == "mcpToolCall" && activity.status == "running" {
-			activity.mcp_progress =
-				client.mcp_progress(thread, &activity.turn_id, &activity.item_id);
-		}
-	}
 }
 
 async fn scheduled_followup_turns<'a>(
@@ -994,6 +997,7 @@ mod tests {
 			else {
 				panic!("native command")
 			};
+
 			assert!(text.is_empty());
 			assert_eq!(live.label, label);
 			assert_eq!(history, live);
@@ -1078,12 +1082,16 @@ mod tests {
 				..
 			}
 		));
+
 		row["type"] = serde_json::json!("turnStarted");
+
 		assert!(matches!(
 			timeline::entry(&row).unwrap().content,
 			AgentTimelineContent::TurnBoundary { completed_at_micros: None, .. }
 		));
+
 		row["type"] = serde_json::json!("turnCompleted");
+
 		for missing in [
 			serde_json::Value::Null,
 			serde_json::json!(0),
@@ -1092,6 +1100,7 @@ mod tests {
 		] {
 			row["started_at"] = missing.clone();
 			row["completed_at"] = missing;
+
 			assert!(matches!(
 				timeline::entry(&row).unwrap().content,
 				AgentTimelineContent::TurnBoundary {

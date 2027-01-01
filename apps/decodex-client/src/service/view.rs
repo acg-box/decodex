@@ -1,10 +1,6 @@
 //! All reads for the visible conversation share one cancellable source binding.
 use std::{sync::Arc, time::Duration};
 
-use decodex_protocol::{
-	AgentClient, AgentDispatchStateDto, AgentHistoryResult, AgentLiveMessageDto, AgentOutputResult,
-	AgentSnapshotDto, AgentTimelineResult, EntityId, WireText,
-};
 use tokio::{
 	sync::{mpsc, watch},
 	task::JoinSet,
@@ -12,18 +8,21 @@ use tokio::{
 };
 
 use crate::service::{Event, Publisher};
+use decodex_protocol::{
+	AgentClient, AgentDispatchStateDto, AgentHistoryResult, AgentLiveMessageDto, AgentOutputResult,
+	AgentSnapshotDto, AgentTimelineResult, EntityId, WireText,
+};
 
 const ACTIVE_RECHECK: Duration = Duration::from_secs(4);
 const IDLE_RECHECK: Duration = Duration::from_secs(30);
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Eq, PartialEq)]
 pub(super) struct Source {
 	generation: u64,
 	runtime: Option<EntityId>,
 	work: EntityId,
 	thread: Option<EntityId>,
 }
-
 impl Source {
 	pub(super) fn from_snapshot(
 		snapshot: &AgentSnapshotDto,
@@ -35,6 +34,7 @@ impl Source {
 		{
 			return None;
 		}
+
 		let item = snapshot.work_items.iter().find(|item| item.id == work)?;
 		let active = snapshot.connection_initializing
 			|| item.active_turn_id.is_some()
@@ -79,7 +79,6 @@ pub(super) struct View {
 	// Dropping JoinSet aborts all child reads. No mutation is tied to a window selection.
 	_reads: JoinSet<()>,
 }
-
 impl View {
 	pub(super) fn open(
 		source: Source,
@@ -90,7 +89,9 @@ impl View {
 		let (refresh, signal) = watch::channel(Refresh { active, version: 0 });
 		let (older, pages) = mpsc::channel(1);
 		let mut reads = JoinSet::new();
+
 		reads.spawn(history(client.clone(), source.clone(), events.clone(), signal.clone()));
+
 		if let Some(thread) = &source.thread {
 			reads.spawn(timeline(
 				client.clone(),
@@ -101,7 +102,9 @@ impl View {
 				pages,
 			));
 		}
+
 		reads.spawn(observe(client.clone(), source.clone(), events.clone(), refresh.clone()));
+
 		Self { source, refresh, older, _reads: reads }
 	}
 
@@ -176,6 +179,7 @@ async fn history(
 ) {
 	let mut previous = None;
 	let mut last = 0;
+
 	loop {
 		let signal = *refresh.borrow_and_update();
 		let result =
@@ -190,9 +194,11 @@ async fn history(
 					result: Box::new(result.clone()),
 				},
 			);
+
 			previous = Some(result);
 			last = signal.version;
 		}
+
 		tokio::select! {
 			_ = refresh.changed() => {},
 			() = time::sleep(retry) => {},
@@ -212,6 +218,7 @@ async fn timeline(
 	let mut cursor: Option<String> = None;
 	let mut last = 0;
 	let mut retry = ACTIVE_RECHECK;
+
 	loop {
 		let signal = cursor.is_none().then(|| *refresh.borrow_and_update());
 		let result = match cursor.as_deref().map(WireText::new).transpose() {
@@ -231,6 +238,7 @@ async fn timeline(
 				last = signal.version;
 				previous = Some(result.clone());
 			}
+
 			events.selected(
 				source.generation,
 				Event::Timeline {
@@ -241,6 +249,7 @@ async fn timeline(
 				},
 			);
 		}
+
 		cursor = tokio::select! {
 			Some(older) = pages.recv() => Some(older),
 			_ = refresh.changed() => None,
@@ -256,6 +265,7 @@ async fn observe(
 	refresh: watch::Sender<Refresh>,
 ) {
 	let mut previous: Option<Vec<AgentLiveMessageDto>> = None;
+
 	loop {
 		let (sender, mut updates) = watch::channel(None);
 		let observation = client.observe_output(source.work.clone(), sender);
@@ -282,7 +292,9 @@ async fn observe(
 				if previous.as_ref() == Some(&messages) {
 					continue;
 				}
+
 				previous = Some(messages.clone());
+
 				events.selected(
 					source.generation,
 					Event::Output { work: source.work.as_str().to_owned(), messages },
@@ -290,6 +302,7 @@ async fn observe(
 			}
 		};
 		let _ = tokio::join!(observation, receiver);
+
 		time::sleep(Duration::from_secs(2)).await;
 	}
 }

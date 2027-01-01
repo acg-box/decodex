@@ -1,7 +1,9 @@
 //! Keep each speaker’s partial transcript until the matching history receipt arrives.
-use decodex_protocol::{AgentHistoryEntryDto, EntityId};
-use serde_json::Value;
 use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use decodex_protocol::{AgentHistoryEntryDto, EntityId};
 
 #[derive(Clone, Debug)]
 pub(super) struct Caption {
@@ -85,38 +87,6 @@ pub(super) fn drain_caption_events(
 	}
 
 	failure
-}
-
-fn append_caption_delta(event: &Value, captions: &mut Vec<Caption>, role: &'static str) {
-	let Some(delta) = event.pointer("/item/text").and_then(Value::as_str) else { return };
-
-	if delta.is_empty() {
-		return;
-	}
-	// WebRTC emits both flat transcript events and identified turn events.
-	// Once a turn owns this speaker, its deltas are the only append source.
-	if captions.iter().any(|c| c.role == role && !c.complete && !c.turn.is_empty()) {
-		return;
-	}
-	if !captions.iter().any(|c| c.role == role && !c.complete) {
-		captions.push(Caption {
-			key: crate::request_id(),
-			complete: false,
-			turn: String::new(),
-			role,
-			text: String::new(),
-		});
-	}
-
-	let caption = captions
-		.iter_mut()
-		.rev()
-		.find(|c| c.role == role && !c.complete)
-		.expect("unfinished caption exists after insertion");
-
-	caption.text.push_str(delta);
-
-	bound_caption(caption);
 }
 
 /// Keep each turn until history can replace it, including interleaved final updates.
@@ -230,6 +200,38 @@ pub(super) fn update_caption(event: &Value, captions: &mut Vec<Caption>) {
 	bound_caption(caption);
 }
 
+fn append_caption_delta(event: &Value, captions: &mut Vec<Caption>, role: &'static str) {
+	let Some(delta) = event.pointer("/item/text").and_then(Value::as_str) else { return };
+
+	if delta.is_empty() {
+		return;
+	}
+	// WebRTC emits both flat transcript events and identified turn events.
+	// Once a turn owns this speaker, its deltas are the only append source.
+	if captions.iter().any(|c| c.role == role && !c.complete && !c.turn.is_empty()) {
+		return;
+	}
+	if !captions.iter().any(|c| c.role == role && !c.complete) {
+		captions.push(Caption {
+			key: crate::request_id(),
+			complete: false,
+			turn: String::new(),
+			role,
+			text: String::new(),
+		});
+	}
+
+	let caption = captions
+		.iter_mut()
+		.rev()
+		.find(|c| c.role == role && !c.complete)
+		.expect("unfinished caption exists after insertion");
+
+	caption.text.push_str(delta);
+
+	bound_caption(caption);
+}
+
 fn adopt_created_caption(id: &str, role: &'static str, captions: &mut Vec<Caption>) {
 	if !captions.iter().any(|c| c.turn == id) {
 		if let Some(caption) =
@@ -262,7 +264,8 @@ fn bound_caption(caption: &mut Caption) {
 
 #[cfg(test)]
 mod tests {
-	use super as voice;
+	use crate::composer::voice::captions;
+
 	#[test]
 	fn consecutive_speech_appends_to_one_stable_bubble_until_the_speaker_changes() {
 		let mut captions = Vec::new();
@@ -274,20 +277,20 @@ mod tests {
 			("stop", "user", "Stop"),
 			("a3", "assistant", "Okay"),
 		] {
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":"turn.done","turn":{"id":id,"role":role,"transcript":text}}),
 				&mut captions,
 			);
 		}
 
-		let first = voice::presentation_captions(captions[..2].iter());
-		let continued = voice::presentation_captions(captions[..3].iter());
+		let first = captions::presentation_captions(captions[..2].iter());
+		let continued = captions::presentation_captions(captions[..3].iter());
 
 		assert_eq!(continued.len(), 2);
 		assert_eq!(first[1].key, continued[1].key);
 		assert_eq!(continued[1].text, "One, two\n\nThree, four");
 
-		let interrupted = voice::presentation_captions(captions.iter());
+		let interrupted = captions::presentation_captions(captions.iter());
 
 		assert_eq!(
 			interrupted.iter().map(|c| c.role).collect::<Vec<_>>(),
@@ -312,14 +315,14 @@ mod tests {
 				.replace("user_", "input_")
 				.replace("assistant_", "output_");
 
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":kind,"item":{"text":first}}),
 				&mut captions,
 			);
 
 			let key = captions.last().unwrap().key.clone();
 
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":"turn.created","turn":{"id":id,"role":role,"transcript":first}}),
 				&mut captions,
 			);
@@ -330,11 +333,11 @@ mod tests {
 				"Turn identity must adopt its provisional caption"
 			);
 
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":kind,"item":{"text":rest}}),
 				&mut captions,
 			);
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":"turn.delta","turn_id":id,"delta":rest}),
 				&mut captions,
 			);
@@ -345,7 +348,7 @@ mod tests {
 				"Parallel flat events must not double live text"
 			);
 
-			voice::update_caption(
+			captions::update_caption(
 				&serde_json::json!({"type":"turn.done","turn":{"id":id,"role":role,"transcript":final_text}}),
 				&mut captions,
 			);
@@ -367,7 +370,7 @@ mod tests {
 			serde_json::json!({"type":"turn.delta","turn_id":"u","delta":" world"}),
 			serde_json::json!({"type":"turn.done","turn":{"id":"u","transcript":"Hello, world!"}}),
 		] {
-			voice::update_caption(&event, &mut captions);
+			captions::update_caption(&event, &mut captions);
 		}
 
 		assert_eq!(
@@ -375,7 +378,7 @@ mod tests {
 			vec![("user", "Hello, world!"), ("assistant", "Hi")]
 		);
 
-		voice::update_caption(
+		captions::update_caption(
 			&serde_json::json!({"type":"turn.done","turn":{"id":"a","transcript":""}}),
 			&mut captions,
 		);
@@ -396,7 +399,7 @@ mod tests {
 			serde_json::json!({"type":"turn.done","turn":{"id":"late-id","role":"assistant","transcript":"Reply."}}),
 			serde_json::json!({"type":"turn.done","turn":{"id":"final-only","role":"user","transcript":"Another sentence."}}),
 		] {
-			voice::update_caption(&event, &mut captions);
+			captions::update_caption(&event, &mut captions);
 		}
 
 		assert_eq!(
@@ -408,11 +411,11 @@ mod tests {
 			]
 		);
 
-		voice::update_caption(
+		captions::update_caption(
 			&serde_json::json!({"type":"input_transcript.added","item":{"text":"discard"}}),
 			&mut captions,
 		);
-		voice::update_caption(
+		captions::update_caption(
 			&serde_json::json!({"type":"turn.done","turn":{"role":"user","transcript":""}}),
 			&mut captions,
 		);
@@ -420,7 +423,7 @@ mod tests {
 		assert_eq!(captions.len(), 4);
 		assert!(captions[3].text.is_empty() && captions[3].complete);
 
-		voice::update_caption(
+		captions::update_caption(
 			&serde_json::json!({"type":"input_transcript.added","item":{"text":"界".repeat(12_000)}}),
 			&mut captions,
 		);
@@ -437,13 +440,13 @@ mod tests {
 			let mut captions = Vec::new();
 
 			if finalized {
-				voice::update_caption(
+				captions::update_caption(
 					&serde_json::json!({"type":"turn.done","turn":{"role":"user","transcript":prefix.clone()+suffix}}),
 					&mut captions,
 				);
 			} else {
 				for text in [&*prefix, suffix] {
-					voice::update_caption(
+					captions::update_caption(
 						&serde_json::json!({"type":"input_transcript.added","item":{"text":text}}),
 						&mut captions,
 					);
@@ -462,7 +465,7 @@ mod tests {
 	fn retiring_media_reads_queued_corrections_before_finalizing_captions() {
 		let mut captions = Vec::new();
 
-		voice::update_caption(
+		captions::update_caption(
 			&serde_json::json!({"type":"input_transcript.added","item":{"text":"uncorrected"}}),
 			&mut captions,
 		);
@@ -475,7 +478,7 @@ mod tests {
 			serde_json::json!({"type":"error","message":"The control channel closed."}),
 			serde_json::json!({"type":"ended"}),
 		]);
-		let failure = voice::drain_caption_events(&mut captions, || pending.pop_front());
+		let failure = captions::drain_caption_events(&mut captions, || pending.pop_front());
 
 		assert_eq!(failure.as_deref(), Some("The audio device disconnected."));
 		assert!(pending.is_empty());
@@ -485,7 +488,7 @@ mod tests {
 		);
 
 		let mut polled = 0;
-		let failure = voice::drain_caption_events(&mut captions, || {
+		let failure = captions::drain_caption_events(&mut captions, || {
 			polled += 1;
 
 			Some(serde_json::json!({"type":"level"}))

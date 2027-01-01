@@ -1,17 +1,18 @@
 //! Selected Work evidence is read independently from the small chat snapshot.
+use std::path::Path;
+
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use crate::agent_host::AgentHostError;
+use crate::{agent::AgentCoordinator, agent_host::AgentHostError};
 use decodex_core::work::{InputEvidence, WorkCommand};
 use decodex_database::{AgentInboxEvent, SqliteStore, StoreError};
 use decodex_protocol::{MAX_WORK_DETAIL_BYTES, WORK_DETAIL_PAGE_BYTES, WorkDetailResult};
 
 /// Scheduled checks use the same event kind. Only a user assignment has this identity.
-pub(crate) fn assigned_goal<'a>(
-	event: &AgentInboxEvent,
-	value: &'a serde_json::Value,
-) -> Option<&'a str> {
+pub(crate) fn assigned_goal<'a>(event: &AgentInboxEvent, value: &'a Value) -> Option<&'a str> {
 	let work = value["workId"].as_str()?;
+
 	if event.event_kind != "followup_due"
 		|| (event.source_event_id != serde_json::to_string(&("work_assigned", work)).ok()?
 			&& event.source_event_id
@@ -32,6 +33,7 @@ pub(crate) fn assigned_goal<'a>(
 	{
 		return None;
 	}
+
 	value["instruction"].as_str()
 }
 
@@ -50,9 +52,10 @@ pub(crate) fn starts_work(command: &WorkCommand) -> bool {
 pub(crate) fn local(command: &WorkCommand) -> bool {
 	if let WorkCommand::AddMaterial { material } = command {
 		return material.sha256.is_none()
-			&& !std::path::Path::new(&material.reference).is_absolute()
+			&& !Path::new(&material.reference).is_absolute()
 			&& !material.reference.starts_with("file:");
 	}
+
 	matches!(
 		command,
 		WorkCommand::Create { .. }
@@ -89,8 +92,10 @@ pub(crate) async fn save(
             StoreError::InvalidInput(reason) => reason,
             _ => "Work changed or the requested transition is invalid. Refresh its current requirements and evidence.",
         };
+
         AgentHostError::Rejected(reason)
     })?;
+
 	Ok(agent_id.into())
 }
 
@@ -103,13 +108,17 @@ pub(crate) async fn read(
 	let Ok(mut portfolio) = store.work_portfolio(Some(id.into())).await else {
 		return WorkDetailResult::Unavailable;
 	};
+
 	if portfolio.works.len() != 1 || portfolio.works[0].id != id {
 		return WorkDetailResult::Unavailable;
 	}
-	let _ = crate::agent::AgentCoordinator::load_file_drafts(store, &mut portfolio).await;
+
+	let _ = AgentCoordinator::load_file_drafts(store, &mut portfolio).await;
+
 	if offset == 0 && expected.is_none() {
-		crate::agent::AgentCoordinator::restore_exports(store, &portfolio).await;
+		AgentCoordinator::restore_exports(store, &portfolio).await;
 	}
+
 	let Ok(text) = serde_json::to_string(&portfolio) else {
 		return WorkDetailResult::Unavailable;
 	};
@@ -229,6 +238,7 @@ mod tests {
 		);
 
 		let overview = store.work_page(Default::default()).await.expect("Work fixture");
+
 		assert_eq!(overview.works.len(), 1);
 		assert_eq!(
 			work_portfolio::read(&store, "missing", None, 0).await,

@@ -560,9 +560,11 @@ impl ServerRequestGuard {
 		let mut closed = {
 			let Ok(mut entries) = self.requests.0.lock() else { return };
 			let Some(entry) = entries.get_mut(&self.id) else { return };
+
 			if entry.digest != self.digest || matches!(entry.reply, ReplyState::Sent) {
 				return;
 			}
+
 			entry.resolved.get_or_insert_with(|| watch::channel(()).0).subscribe()
 		};
 		let _ = closed.changed().await;

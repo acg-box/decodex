@@ -9,6 +9,7 @@ use serde_json::Value;
 use tokio::time;
 
 use crate::{SqliteStore, StoreError, agent::AgentInboxEvent, agent_process, error};
+use decodex_core::work::NativeContribution;
 
 const TURN_FOLLOWUP_DELIVERIES: &str = "
 	WITH deliveries AS (
@@ -613,10 +614,13 @@ impl SqliteStore {
 		turns: BTreeSet<String>,
 	) -> Result<Vec<(String, String)>, StoreError> {
 		validate_followup_turns(&work, &thread, &turns)?;
+
 		if turns.is_empty() {
 			return Ok(Vec::new());
 		}
+
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
+
 		self.run(move |connection| {
 			connection
 				.prepare(&format!(
@@ -651,7 +655,9 @@ impl SqliteStore {
 		turns: BTreeSet<String>,
 	) -> Result<Vec<(String, String, String)>, StoreError> {
 		validate_followup_turns(&work, &thread, &turns)?;
+
 		let turns = serde_json::to_string(&turns).expect("serializable identities");
+
 		self.run(move |c| {
 			c.prepare(
 				"SELECT d.turn_id,n.id,substr(n.instruction,1,160)
@@ -663,11 +669,8 @@ impl SqliteStore {
 			.map_err(error::sqlite_error)?
 			.query_map(rusqlite::params![work, thread, turns], |row| {
 				let id: String = row.get(1)?;
-				Ok((
-					row.get(0)?,
-					decodex_core::work::NativeContribution::task_name_for(&id),
-					row.get(2)?,
-				))
+
+				Ok((row.get(0)?, NativeContribution::task_name_for(&id), row.get(2)?))
 			})
 			.map_err(error::sqlite_error)?
 			.collect::<Result<Vec<_>, _>>()

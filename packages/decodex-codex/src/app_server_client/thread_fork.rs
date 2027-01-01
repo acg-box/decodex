@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use crate::{
 	ThreadCwd,
-	app_server_client::{AppServerClient, ClientError, HistoryGuard, NativeThreadModelSettings},
+	app_server_client::{
+		AppServerClient, ClientError, HistoryGuard, NativeThreadModelSettings, ProviderRecovery,
+	},
 };
 
 /// Select the exact persisted prefix of a source conversation.
@@ -101,11 +103,12 @@ impl AppServerClient {
 		let settings = self.published_thread_model_settings(source, &guard).unwrap_or(settings);
 		let provider = settings.model_provider.as_ref().ok_or(ClientError::StaleHistory)?;
 		let provider = if let Some(target) = current_provider {
-			let Some(super::ProviderRecovery::Fork { model_provider, current_model_provider }) =
+			let Some(ProviderRecovery::Fork { model_provider, current_model_provider }) =
 				self.provider_recovery(source).await?
 			else {
 				return Err(ClientError::StaleHistory);
 			};
+
 			if &model_provider != provider || current_model_provider != target {
 				return Err(ClientError::StaleHistory);
 			}

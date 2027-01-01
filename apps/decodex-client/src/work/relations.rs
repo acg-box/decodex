@@ -1,49 +1,50 @@
 //! The Agent dock. Placement is in world points. Camera transforms and typography
 //! are applied once to the same geometry used for routing and pointer targets.
+pub(super) mod data;
+
 mod camera;
 mod card;
-pub(super) mod data;
+mod controls;
+mod geometry;
 mod groups;
 mod layout;
 mod links;
+mod paint;
 mod resources;
 mod routing;
+mod scene;
 mod scopes;
 mod stream;
 mod usage;
 mod wording;
+
 pub(crate) use scene::{Inspection, show_thread_in_graph};
-mod controls;
-pub(super) use controls::button as dock_button;
-mod geometry;
-mod paint;
-mod scene;
-use crate::Client;
+
+pub(super) use controls::dock_button;
+
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	iter,
+	rc::Rc,
+};
+
+use nsh_core::prelude::{self, View};
+
+use crate::{Client, settings, settings::colors::Palette, work::graph::EventSource};
 use camera::Camera;
 use card::Layout;
 use data::Row;
 use layout::{Mode, Presentation};
-use nsh_core::prelude::{View, measure_text};
 use routing::Route;
 use scene::Stage;
 use scopes::Scope;
-use std::{
-	collections::{BTreeMap, BTreeSet},
-	iter,
-};
 use stream::Frame;
-
-fn width(text: &str, size: f32) -> f32 {
-	measure_text(&format!("{size}px {}", crate::settings::font_family()), text).0
-}
-pub(super) fn panel(client: Client) -> View {
-	scene::panel(client)
-}
 
 const GRID: f32 = 16.;
 const FRAME_INSET: f32 = 16.;
 // Below this height the graph takes priority over usage bars and their scale.
 const MIN_DISTRIBUTION_HEIGHT: f32 = 170.;
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Edge {
 	pub(super) id: String,
@@ -53,7 +54,7 @@ pub(super) struct Edge {
 	pub(super) in_progress: bool,
 	pub(super) label: String,
 	pub(super) detail: String,
-	pub(super) source: Option<std::rc::Rc<super::graph::EventSource>>,
+	pub(super) source: Option<Rc<EventSource>>,
 }
 impl Edge {
 	fn executing(&self, target: &Node, connected: bool) -> bool {
@@ -93,10 +94,12 @@ pub(super) struct Node {
 }
 impl Node {
 	fn color(&self) -> u32 {
-		let p = crate::settings::palette();
+		let p = settings::palette();
+
 		if self.row.is_none() {
 			return Kind::Resource.color(p);
 		}
+
 		match self.status.as_str() {
 			"Running" | "Starting" => p.blue,
 			"Needs you" | "Waiting" | "On hold" => p.status_warning,
@@ -177,11 +180,11 @@ impl Node {
 
 #[derive(Clone)]
 pub(super) struct Graph {
-	layout: card::Layout,
+	layout: Layout,
 	scopes: Vec<Scope>,
 	pub(super) nodes: Vec<Node>,
 	pub(super) edges: Vec<Edge>,
-	paths: BTreeMap<String, std::rc::Rc<Route>>,
+	paths: BTreeMap<String, Rc<Route>>,
 }
 impl Graph {
 	fn reference_shown(&self, key: &str, focus: &str) -> bool {
@@ -191,6 +194,7 @@ impl Graph {
 
 	fn bases(&self) -> Vec<&Edge> {
 		let mut connections: Vec<&Edge> = Vec::new();
+
 		for edge in &self.edges {
 			if let Some(existing) = connections.iter_mut().find(|e| e.same_pair(edge)) {
 				if !existing.kind.hierarchy() && edge.kind.hierarchy() {
@@ -200,6 +204,7 @@ impl Graph {
 				connections.push(edge);
 			}
 		}
+
 		connections
 	}
 
@@ -224,11 +229,13 @@ impl Graph {
 		// Fit the full caption inside the live viewport, including the gutter
 		// next to the inspector. The overscan used for panning is not visible.
 		const GUTTER: f32 = 4.;
+
 		let Camera { zoom, pan: (x, y) } = camera;
 		let left = (GUTTER - x) / zoom;
 		let top = (GUTTER - y) / zoom;
 		let right = (width - GUTTER - x) / zoom;
 		let bottom = (height - GUTTER - y) / zoom;
+
 		iter::once(path.label)
 			.chain((1..=64).flat_map(|step| {
 				let offset = step as f32 / 130.;
@@ -270,33 +277,7 @@ impl Graph {
 		bounds
 	}
 }
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Kind {
-	Assigned,
-	Spawned,
-	Context,
-	Resource,
-	Message,
-	Control,
-	Wait,
-	Returned,
-}
-impl Kind {
-	fn hierarchy(self) -> bool {
-		matches!(self, Self::Assigned | Self::Spawned)
-	}
 
-	// Keep the route independent of appearance. Resolve its ink when drawing.
-	fn color(self, p: &crate::settings::colors::Palette) -> u32 {
-		match self {
-			Self::Assigned | Self::Spawned | Self::Control => p.text_muted,
-			Self::Wait => p.status_warning,
-			Self::Context => p.accent,
-			Self::Resource | Self::Message => p.blue,
-			Self::Returned => p.status_success,
-		}
-	}
-}
 pub(super) struct ConnectionLabel {
 	pub text: String,
 	pub width: f32,
@@ -319,6 +300,17 @@ impl ConnectionLabel {
 	}
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Kind {
+	Assigned,
+	Spawned,
+	Context,
+	Resource,
+	Message,
+	Control,
+	Wait,
+	Returned,
+}
 impl Kind {
 	pub(super) fn pattern(self) -> Option<(f32, f32)> {
 		match self {
@@ -327,4 +319,29 @@ impl Kind {
 			_ => None,
 		}
 	}
+}
+
+impl Kind {
+	fn hierarchy(self) -> bool {
+		matches!(self, Self::Assigned | Self::Spawned)
+	}
+
+	// Keep the route independent of appearance. Resolve its ink when drawing.
+	fn color(self, p: &Palette) -> u32 {
+		match self {
+			Self::Assigned | Self::Spawned | Self::Control => p.text_muted,
+			Self::Wait => p.status_warning,
+			Self::Context => p.accent,
+			Self::Resource | Self::Message => p.blue,
+			Self::Returned => p.status_success,
+		}
+	}
+}
+
+pub(super) fn panel(client: Client) -> View {
+	scene::panel(client)
+}
+
+fn width(text: &str, size: f32) -> f32 {
+	prelude::measure_text(&format!("{size}px {}", settings::font_family()), text).0
 }

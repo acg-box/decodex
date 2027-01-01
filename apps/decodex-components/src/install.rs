@@ -15,7 +15,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tempfile::Builder;
 
-use crate::RuntimeLock;
+use crate::{Result, RuntimeLock};
 use decodex_codex::schema::GeneratedSchemaEvidence;
 
 /// Current acquisition phase, shared by developer tools and the desktop.
@@ -65,7 +65,7 @@ impl ComponentStore {
 	}
 
 	/// Use the user's application-data directory without modifying the app bundle.
-	pub fn for_user() -> crate::Result<Self> {
+	pub fn for_user() -> Result<Self> {
 		let home = env::var_os("HOME")
 			.filter(|v| !v.is_empty())
 			.ok_or("The home directory is unavailable.")?;
@@ -79,7 +79,7 @@ impl ComponentStore {
 	}
 
 	/// Locate this build's runtime without downloading or selecting another version.
-	pub fn paths(&self, lock: &RuntimeLock) -> crate::Result<InstalledRuntime> {
+	pub fn paths(&self, lock: &RuntimeLock) -> Result<InstalledRuntime> {
 		let root = lock.directory(&self.root)?;
 
 		Ok(InstalledRuntime {
@@ -95,7 +95,7 @@ impl ComponentStore {
 	}
 
 	/// Check this platform's receipt, signed executables, and protocol against the pin.
-	pub fn installed(&self, lock: &RuntimeLock) -> crate::Result<Option<InstalledRuntime>> {
+	pub fn installed(&self, lock: &RuntimeLock) -> Result<Option<InstalledRuntime>> {
 		Ok(self.installed_with_schema(lock)?.map(|(paths, _)| paths))
 	}
 
@@ -103,7 +103,7 @@ impl ComponentStore {
 	pub fn installed_with_schema(
 		&self,
 		lock: &RuntimeLock,
-	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
+	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		self.verify_installed(lock, None)
 	}
 
@@ -113,7 +113,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		snapshot_sha256: &str,
-	) -> crate::Result<GeneratedSchemaEvidence> {
+	) -> Result<GeneratedSchemaEvidence> {
 		if lock.target()?.1.executable_sha256 != snapshot_sha256 {
 			return Err("The Codex executable changed during verification.".into());
 		}
@@ -139,7 +139,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		lease: Option<&File>,
-	) -> crate::Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
+	) -> Result<Option<(InstalledRuntime, GeneratedSchemaEvidence)>> {
 		let paths = self.paths(lock)?;
 
 		match fs::symlink_metadata(&paths.root) {
@@ -192,7 +192,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		progress: impl FnMut(InstallProgress),
-	) -> crate::Result<InstalledRuntime> {
+	) -> Result<InstalledRuntime> {
 		self.install(lock, false, progress)
 	}
 
@@ -202,7 +202,7 @@ impl ComponentStore {
 		&self,
 		lock: &RuntimeLock,
 		progress: impl FnMut(InstallProgress),
-	) -> crate::Result<InstalledRuntime> {
+	) -> Result<InstalledRuntime> {
 		self.install(lock, true, progress)
 	}
 
@@ -211,7 +211,7 @@ impl ComponentStore {
 		lock: &RuntimeLock,
 		replace: bool,
 		mut progress: impl FnMut(InstallProgress),
-	) -> crate::Result<InstalledRuntime> {
+	) -> Result<InstalledRuntime> {
 		lock.validate()?;
 
 		if !cfg!(target_os = "macos") {
@@ -265,12 +265,11 @@ pub(crate) fn prepare_package(
 	lock: &RuntimeLock,
 	stage: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> crate::Result<(String, String)> {
+) -> Result<(String, String)> {
 	let archive = stage.join("package.tar.gz");
-
 	let target = lock.target()?.1;
-	download(&target.url, &target.sha256, &archive, progress)?;
 
+	download(&target.url, &target.sha256, &archive, progress)?;
 	progress(InstallProgress::Verifying);
 
 	let package = stage.join("package");
@@ -305,7 +304,7 @@ pub(crate) fn download(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> crate::Result<()> {
+) -> Result<()> {
 	let client = reqwest::blocking::Client::builder()
 		.https_only(true)
 		.connect_timeout(Duration::from_secs(20))
@@ -319,7 +318,7 @@ pub(crate) fn download(
 	download_once(&client, url, sha256, output, progress)
 }
 
-fn digest(path: &Path) -> crate::Result<String> {
+fn digest(path: &Path) -> Result<String> {
 	let mut file = File::open(path).map_err(|e| e.to_string())?;
 	let mut hash = Sha256::new();
 	let mut buffer = [0_u8; 128 * 1_024];
@@ -341,7 +340,7 @@ fn hash_text(bytes: &[u8]) -> String {
 	bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn run(command: &mut Command) -> crate::Result<String> {
+fn run(command: &mut Command) -> Result<String> {
 	let output = command.output().map_err(|e| e.to_string())?;
 
 	if !output.status.success() {
@@ -354,14 +353,14 @@ fn run(command: &mut Command) -> crate::Result<String> {
 	String::from_utf8(output.stdout).map_err(|e| e.to_string())
 }
 
-fn package_evidence(root: &Path) -> crate::Result<(String, GeneratedSchemaEvidence)> {
+fn package_evidence(root: &Path) -> Result<(String, GeneratedSchemaEvidence)> {
 	let schemas = GeneratedSchemaEvidence::load(&root.join("decodex-schemas"))
 		.map_err(|missing| format!("The Codex protocol is incompatible: {}", missing.join(", ")))?;
 
 	Ok((digest(&root.join("CodexCLI.app/Contents/MacOS/codex"))?, schemas))
 }
 
-fn publish_package(package: &Path, destination: &Path, replaced: &Path) -> crate::Result<()> {
+fn publish_package(package: &Path, destination: &Path, replaced: &Path) -> Result<()> {
 	// Keep a damaged installation until its replacement is fully verified. Moving it
 	// inside the temporary directory also handles a file or symlink at the cache path.
 	let had_previous = match fs::rename(destination, replaced) {
@@ -389,7 +388,7 @@ fn download_once(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> crate::Result<()> {
+) -> Result<()> {
 	let result = download_with(client, url, sha256, output, progress);
 
 	if result.is_err() {
@@ -405,7 +404,7 @@ fn download_with(
 	sha256: &str,
 	output: &Path,
 	progress: &mut impl FnMut(InstallProgress),
-) -> crate::Result<()> {
+) -> Result<()> {
 	let mut response =
 		client.get(url).send().and_then(Response::error_for_status).map_err(|e| e.to_string())?;
 	let total = response.content_length();
@@ -442,7 +441,7 @@ fn download_with(
 	Ok(())
 }
 
-fn packaged_executor(root: &Path) -> crate::Result<PathBuf> {
+fn packaged_executor(root: &Path) -> Result<PathBuf> {
 	let metadata: Value = serde_json::from_slice(
 		&fs::read(root.join("codex-package.json")).map_err(|e| e.to_string())?,
 	)
@@ -462,14 +461,15 @@ fn packaged_executor(root: &Path) -> crate::Result<PathBuf> {
 	}
 }
 
-fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> crate::Result<()> {
+fn verify_signed_package(lock: &RuntimeLock, root: &Path) -> Result<()> {
 	let native = verify_package_members(root)?;
 
 	verify_version(lock, &native)
 }
 
-fn verify_package_members(root: &Path) -> crate::Result<PathBuf> {
+fn verify_package_members(root: &Path) -> Result<PathBuf> {
 	let native = root.join("CodexCLI.app/Contents/MacOS/codex");
+
 	packaged_executor(root)?;
 
 	if !native
@@ -483,6 +483,7 @@ fn verify_package_members(root: &Path) -> crate::Result<PathBuf> {
 	// Require the OpenAI Developer ID and the provisioned CLI identity before executing it.
 	const OPENAI: &str = r#"=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#;
 	const CLI: &str = r#" and identifier codex and entitlement["com.apple.application-identifier"] = "2DC432GLL2.com.openai.codex.cli" and entitlement["keychain-access-groups"] = "2DC432GLL2.com.openai.codex.cli""#;
+
 	let mut signed_paths = vec![
 		("CodexCLI.app", CLI),
 		("bin/codex-code-mode-host", r#" and identifier "codex-code-mode-host""#),
@@ -527,7 +528,7 @@ fn verify_package_members(root: &Path) -> crate::Result<PathBuf> {
 	Ok(native)
 }
 
-fn verify_version(lock: &RuntimeLock, native: &Path) -> crate::Result<()> {
+fn verify_version(lock: &RuntimeLock, native: &Path) -> Result<()> {
 	let reported = run(Command::new(native).arg("--version"))?;
 
 	if reported.trim() != format!("codex-cli {}", lock.version) {
@@ -537,7 +538,7 @@ fn verify_version(lock: &RuntimeLock, native: &Path) -> crate::Result<()> {
 	Ok(())
 }
 
-fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> crate::Result<()> {
+fn check_evidence(lock: &RuntimeLock, executable: &str, schema: &str) -> Result<()> {
 	let target = lock.target()?.1;
 
 	if executable != target.executable_sha256 || schema != target.schema_sha256 {

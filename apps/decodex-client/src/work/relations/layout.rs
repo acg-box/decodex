@@ -697,12 +697,17 @@ mod tests {
 			let xy = |i| p.iter().find(|&&(n, _, _)| n == i).unwrap();
 			let a = xy(0);
 			let b = xy(2);
+
 			((a.1 - b.1).abs(), (a.2 - b.2).abs())
 		};
 		let (x, y) = groups(&input.arrange());
+
 		assert!(x > y);
+
 		input.viewport = (768., 730.);
+
 		let (x, y) = groups(&input.arrange());
+
 		assert!(y > x);
 	}
 

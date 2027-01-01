@@ -1,7 +1,8 @@
 //! Decisions and Assistant grants are scoped to immutable requirements.
-use super::{StoreError, conflict, error, invalid, overview, text};
+use rusqlite::Connection;
+
+use crate::works::{self, StoreError, error, overview};
 use decodex_core::work::{Work, WorkDecision, WorkOverviewGrant, WorkPortfolio, WorkState};
-use rusqlite::{Connection, params};
 
 pub(super) fn share(
 	c: &Connection,
@@ -11,36 +12,42 @@ pub(super) fn share(
 	user: bool,
 ) -> Result<(), StoreError> {
 	if !user || w.owner_agent_id == assistant {
-		return Err(invalid("Only the user can share a Work with a separate Assistant"));
+		return Err(works::invalid("Only the user can share a Work with a separate Assistant"));
 	}
+
 	let changed=if shared {
         c.execute(
             "INSERT INTO work_overview_grants(work_id,requirements_id,assistant_id,granted_at_micros)
              SELECT ?1,?2,id,?4 FROM agents WHERE id=?3 AND assistant=1",
-            params![w.id,w.requirements.id,assistant,crate::unix_micros()?])
+            rusqlite::params![w.id,w.requirements.id,assistant,crate::unix_micros()?])
     } else {
         c.execute(
             "DELETE FROM work_overview_grants WHERE work_id=?1 AND requirements_id=?2 AND assistant_id=?3",
-            params![w.id,w.requirements.id,assistant])
+            rusqlite::params![w.id,w.requirements.id,assistant])
     }.map_err(error::sqlite_error)?;
+
 	if changed != 1 {
-		return Err(conflict());
+		return Err(works::conflict());
 	}
+
 	Ok(())
 }
 
 pub(super) fn ask(c: &Connection, w: &Work, id: &str, question: &str) -> Result<(), StoreError> {
-	text(id, 512)?;
-	text(question, 4096)?;
+	works::text(id, 512)?;
+	works::text(question, 4_096)?;
+
 	if !matches!(w.state, WorkState::Open | WorkState::Blocked) || w.user_hold {
-		return Err(conflict());
+		return Err(works::conflict());
 	}
+
 	c.execute(
 		"INSERT INTO work_decisions(id,work_id,requirements_id,question,requested_at_micros)
          VALUES(?1,?2,?3,?4,?5)",
-		params![id, w.id, w.requirements.id, question, crate::unix_micros()?],
+		rusqlite::params![id, w.id, w.requirements.id, question, crate::unix_micros()?],
 	)
 	.map_err(error::sqlite_error)?;
+
 	Ok(())
 }
 
@@ -52,19 +59,23 @@ pub(super) fn answer(
 	user: bool,
 ) -> Result<(), StoreError> {
 	if !user || !matches!(w.state, WorkState::Open | WorkState::Blocked) {
-		return Err(invalid("Only the user can answer a current question"));
+		return Err(works::invalid("Only the user can answer a current question"));
 	}
-	text(answer, 4096)?;
+
+	works::text(answer, 4_096)?;
+
 	let saved = c
 		.execute(
 			"UPDATE work_decisions SET answer=?4,answered_at_micros=max(requested_at_micros,?5)
          WHERE id=?1 AND work_id=?2 AND requirements_id=?3 AND answer IS NULL",
-			params![id, w.id, w.requirements.id, answer, crate::unix_micros()?],
+			rusqlite::params![id, w.id, w.requirements.id, answer, crate::unix_micros()?],
 		)
 		.map_err(error::sqlite_error)?;
+
 	if saved != 1 {
-		return Err(conflict());
+		return Err(works::conflict());
 	}
+
 	Ok(())
 }
 
@@ -72,7 +83,7 @@ pub(super) fn pending(c: &Connection, w: &Work) -> Result<bool, StoreError> {
 	c.query_row(
 		"SELECT EXISTS(SELECT 1 FROM work_decisions WHERE work_id=?1 AND requirements_id=?2
         AND answer IS NULL)",
-		params![w.id, w.requirements.id],
+		rusqlite::params![w.id, w.requirements.id],
 		|r| r.get(0),
 	)
 	.map_err(|e| error::sqlite_error(e).into())
@@ -93,6 +104,7 @@ pub(super) fn read(
              WHERE g.work_id IN (SELECT value FROM json_each(?1)) ORDER BY g.work_id",
 			)
 			.map_err(error::sqlite_error)?;
+
 		p.overview_grants = grants
 			.query_map([selected], |r| {
 				Ok(WorkOverviewGrant {
@@ -105,14 +117,16 @@ pub(super) fn read(
 			.collect::<Result<Vec<_>, _>>()
 			.map_err(error::sqlite_error)?;
 	}
+
 	let mut q=c.prepare(
         "SELECT d.id,d.work_id,d.requirements_id,d.question,d.requested_at_micros,d.answer,d.answered_at_micros
          FROM work_decisions d JOIN works w ON w.id=d.work_id
          WHERE d.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
          ORDER BY d.requirements_id=w.requirements_id DESC,d.answer IS NULL DESC,d.rowid DESC LIMIT ?3"
     ).map_err(error::sqlite_error)?;
+
 	p.decisions = q
-		.query_map(params![selected, actor, super::PAGE_SIZE as i64 + 1], |r| {
+		.query_map(rusqlite::params![selected, actor, super::WORK_PAGE_SIZE as i64 + 1], |r| {
 			Ok(WorkDecision {
 				id: r.get(0)?,
 				work_id: r.get(1)?,
@@ -126,8 +140,11 @@ pub(super) fn read(
 		.map_err(error::sqlite_error)?
 		.collect::<Result<Vec<_>, _>>()
 		.map_err(error::sqlite_error)?;
+
 	overview::cap(&mut p.decisions, &mut p.has_more);
-	let bindings = params![selected, actor, super::PAGE_SIZE as i64 + 1];
+
+	let bindings = rusqlite::params![selected, actor, super::WORK_PAGE_SIZE as i64 + 1];
+
 	// The command receipt holds the exact accepted assessment. No second copy can drift.
 	p.acceptances = super::json_rows(c,
         "SELECT json_object('work_id',a.work_id,'by_user',json(iif(a.by_user,'true','false')),
@@ -139,13 +156,17 @@ pub(super) fn read(
          JOIN works w ON w.id=a.work_id
          WHERE a.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
          ORDER BY a.rowid DESC LIMIT ?3", bindings)?;
+
 	overview::cap(&mut p.acceptances, &mut p.has_more);
+
 	p.reuses=super::json_rows(c,
         "SELECT json_object('work_id',u.work_id,'requirements_id',u.requirements_id,
             'result_id',u.result_id,'assessment',u.assessment)
          FROM work_result_reuse u JOIN works w ON w.id=u.work_id AND w.requirements_id=u.requirements_id
          WHERE u.work_id IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR w.owner_agent_id=?2)
          ORDER BY u.rowid DESC LIMIT ?3",bindings)?;
+
 	overview::cap(&mut p.reuses, &mut p.has_more);
+
 	Ok(())
 }

@@ -7,7 +7,7 @@ use tokio::{
 	time,
 };
 
-use crate::app_server_client::{AppServerClient, ClientError, ServerEvent, assistant_text};
+use crate::app_server_client::{self, AppServerClient, ClientError, ServerEvent};
 
 const DEADLINE: Duration = Duration::from_secs(30);
 const MAX_RESPONSE: usize = 8 * 1_024;
@@ -237,7 +237,8 @@ async fn collect(
 					&& params["turnId"] == turn
 					&& params["item"]["type"] == "agentMessage"
 				{
-					let text = assistant_text(&params["item"]).ok_or(ClientError::InvalidFrame)?;
+					let text = app_server_client::assistant_text(&params["item"])
+						.ok_or(ClientError::InvalidFrame)?;
 
 					if text.len() > MAX_RESPONSE {
 						return Err(ClientError::FrameTooLarge);

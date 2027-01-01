@@ -1,28 +1,27 @@
 //! Keep the selected slot through service readback. A saved layout never grants eligibility.
-use super::{Card, Controller, Details, Inventory, Operation, Receipt, ResetCardOutcome};
-use decodex_protocol::{AccountDto, AccountQuotaWindowDto, IdempotencyKey};
-use nsh_core::prelude::{computed, effect, spawn, timer};
 use std::time::{Duration, Instant};
 
-const HOLD: Duration = Duration::from_millis(1200);
+use nsh_core::prelude::{self};
+
+use crate::accounts::{
+	activity,
+	cards::{
+		Controller, Details, Receipt, ResetCardDescriptorDto, ResetCardInventoryResult,
+		ResetCardOperationResult, ResetCardOutcome,
+	},
+};
+use decodex_protocol::{AccountDto, AccountQuotaStateDto, AccountQuotaWindowDto, IdempotencyKey};
+
+const HOLD: Duration = Duration::from_millis(1_200);
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Submission {
 	key: IdempotencyKey,
-	pub(super) card: Card,
-	pub(super) dates: Vec<Card>,
+	pub(super) card: ResetCardDescriptorDto,
+	pub(super) dates: Vec<ResetCardDescriptorDto>,
 	before: [AccountQuotaWindowDto; 2],
 	state: State,
 }
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum State {
-	Using,
-	Waiting,
-	Used(Instant),
-	Feedback(Instant),
-}
-
 impl Submission {
 	fn until(&self) -> Option<Instant> {
 		match self.state {
@@ -32,10 +31,11 @@ impl Submission {
 		}
 	}
 
-	pub(super) fn phase(&self, card: Card) -> Option<super::Phase> {
+	pub(super) fn phase(&self, card: ResetCardDescriptorDto) -> Option<super::Phase> {
 		if card != self.card {
 			return None;
 		}
+
 		Some(match self.state {
 			State::Using => super::Phase::Using,
 			State::Waiting => super::Phase::Waiting,
@@ -47,26 +47,34 @@ impl Submission {
 	pub(in crate::accounts) fn fill(&self, minutes: u32) -> Option<(Instant, u8)> {
 		let State::Used(at) = self.state else { return None };
 		let prior = self.before.iter().find(|q| q.duration_minutes == minutes)?;
-		let decodex_protocol::AccountQuotaStateDto::Current { used_percent, .. } = prior.result
-		else {
+		let AccountQuotaStateDto::Current { used_percent, .. } = prior.result else {
 			return None;
 		};
-		Some((at, 100u8.saturating_sub(used_percent)))
+
+		Some((at, 100_u8.saturating_sub(used_percent)))
 	}
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum State {
+	Using,
+	Waiting,
+	Used(Instant),
+	Feedback(Instant),
 }
 
 impl Details {
 	pub(in crate::accounts) fn submit(
 		&mut self,
 		row: &AccountDto,
-		card: Card,
+		card: ResetCardDescriptorDto,
 		key: IdempotencyKey,
 	) {
 		self.submission = Some(Submission {
 			key,
 			card,
 			dates: self.dates(row).unwrap_or_default(),
-			before: super::super::activity::windows(row, Some(self)),
+			before: activity::windows(row, Some(self)),
 			state: State::Using,
 		});
 		self.receipt = Receipt::Unchecked;
@@ -80,7 +88,7 @@ impl Details {
 		self.submission.as_ref().is_some_and(|p| !matches!(p.state, State::Feedback(_)))
 	}
 
-	pub(super) fn blocked(&self, card: Card) -> bool {
+	pub(super) fn blocked(&self, card: ResetCardDescriptorDto) -> bool {
 		self.refused == Some(card) || self.checking_reset()
 	}
 
@@ -91,10 +99,16 @@ impl Details {
 		now: Instant,
 	) {
 		let Some(previous) = previous else { return };
-		if !matches!(self.cards, Some(Inventory::Available { details_complete: true, .. })) {
+
+		if !matches!(
+			self.cards,
+			Some(ResetCardInventoryResult::Available { details_complete: true, .. })
+		) {
 			self.refused = previous.refused;
 		}
+
 		let Some(prior) = &previous.submission else { return };
+
 		if let Some(until) = prior.until() {
 			if now < until
 				&& (matches!(prior.state, State::Used(_))
@@ -104,37 +118,47 @@ impl Details {
 			{
 				self.submission = Some(prior.clone());
 			}
+
 			return;
 		}
+
 		let Receipt::Known(card, result) = self.receipt else { return };
+
 		if key != Some(&prior.key) || card != prior.card {
 			return;
 		}
+
 		let state = match result {
-			Operation::Prepared => State::Waiting,
-			Operation::Completed { outcome: ResetCardOutcome::Reset } => State::Used(now),
-			Operation::Completed { outcome: ResetCardOutcome::NoCredit } => {
+			ResetCardOperationResult::Prepared => State::Waiting,
+			ResetCardOperationResult::Completed { outcome: ResetCardOutcome::Reset } =>
+				State::Used(now),
+			ResetCardOperationResult::Completed { outcome: ResetCardOutcome::NoCredit } => {
 				self.refused = Some(card);
+
 				State::Feedback(now)
 			},
-			Operation::Completed { .. } | Operation::FailedBeforeEffect { .. } =>
-				State::Feedback(now),
+			ResetCardOperationResult::Completed { .. }
+			| ResetCardOperationResult::FailedBeforeEffect { .. } => State::Feedback(now),
 			_ => return,
 		};
+
 		self.submission = Some(Submission { state, ..prior.clone() });
 	}
 }
 
 impl Controller {
 	pub(super) fn expire_receipts(self) {
-		let next = computed(move || {
+		let next = prelude::computed(move || {
 			self.state
 				.with(|s| s.details.values().filter_map(|d| d.submission.as_ref()?.until()).min())
 		});
-		effect(move || {
+
+		prelude::effect(move || {
 			let Some(end) = next.get() else { return };
-			spawn(async move {
-				timer(end.saturating_duration_since(Instant::now())).await;
+
+			prelude::spawn(async move {
+				prelude::timer(end.saturating_duration_since(Instant::now())).await;
+
 				self.state.update(|s| {
 					for detail in s.details.values_mut() {
 						if detail

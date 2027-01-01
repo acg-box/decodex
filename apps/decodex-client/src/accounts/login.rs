@@ -1,9 +1,18 @@
 //! Client for the local service-owned browser and device login sessions.
 
-use crate::feedback::{Feedback, Tone};
+use std::time::Duration;
+
+use nsh_core::prelude::{self};
+
+use crate::{
+	accounts::service::{self, Controller},
+	feedback::{Feedback, Tone},
+};
 use decodex_protocol::{
-	AccountLoginClient, AccountLoginStart, AccountLoginStatus, ClientFailure, ClientProfile,
-	EntityId,
+	AccountDto, AccountLifecycleReadinessDto, AccountLoginClient, AccountLoginInstallMode,
+	AccountLoginMethod, AccountLoginStart, AccountLoginState, AccountLoginStatus,
+	AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto, ClientFailure,
+	ClientProfile, EntityId, WireText,
 };
 
 /// Short-lived protocol controller shared by any future account-login presentation.
@@ -41,43 +50,6 @@ impl AccountLoginController {
 	}
 }
 
-use super::service::{Controller, command_key, identity};
-use decodex_protocol::{
-	AccountDto, AccountLifecycleReadinessDto, AccountLoginInstallMode, AccountLoginMethod,
-	AccountLoginState, AccountObservedStateDto, AccountOperationKindDto, AccountOperationPhaseDto,
-	WireText,
-};
-use nsh_core::prelude::{open_url, timer};
-use std::time::Duration;
-
-fn prepare(
-	method: AccountLoginMethod,
-	existing: Option<&AccountDto>,
-) -> Result<AccountLoginStart, &'static str> {
-	let session_id = identity()?;
-	let operation_id = identity()?;
-	let idempotency_key = command_key()?;
-	let install_mode = if let Some(account) = existing {
-		AccountLoginInstallMode::Reauthenticate {
-			operation_id,
-			account_id: account.account_id.clone(),
-			expected_revision: account.account_revision,
-			recovery_operation_id: account_login_recovery_operation_id(account),
-			idempotency_key,
-		}
-	} else {
-		AccountLoginInstallMode::Enroll {
-			operation_id,
-			account_id: identity()?,
-			enabled: true,
-			idempotency_key,
-		}
-	};
-	let start = AccountLoginStart { session_id, method, install_mode };
-	start.validate().map_err(|_| "Could not start sign-in. Try again.")?;
-	Ok(start)
-}
-
 impl Controller {
 	pub(super) fn sign_in(self, method: AccountLoginMethod, existing: Option<&AccountDto>) {
 		let start = match prepare(method, existing) {
@@ -87,18 +59,23 @@ impl Controller {
 					s.target = existing.map(|row| row.account_id.clone());
 					s.message = Some(Feedback::new(Tone::Error, message));
 				});
+
 				return;
 			},
 		};
+
 		if !self.begin("Starting sign-in…", existing.map(|row| &row.account_id)) {
 			return;
 		}
+
 		let enrolling = existing.is_none();
 		let profile = self.profile.get();
+
 		self.run(async move {
 			let client = AccountLoginController::new(profile.clone());
 			let mut next = crate::background(async move { client.start(start).await }).await;
 			let mut browser_opened = false;
+
 			while let Ok(Ok(status)) = next {
 				if matches!(
 					status.state,
@@ -114,20 +91,26 @@ impl Controller {
 							Tone::Warning,
 						_ => Tone::Error,
 					};
+
 					self.finish(Some(Feedback::new(
 						tone,
 						account_login_status_label(&status, enrolling),
 					)));
+
 					return;
 				}
+
 				let session = status.session_id.clone();
+
 				if let Some(url) = &status.authorization_url
 					&& !browser_opened
 					&& !self.state.with_untracked(|s| s.cancelling)
 				{
 					browser_opened = true;
-					drop(open_url(url.as_str().to_owned()));
+
+					drop(prelude::open_url(url.as_str().to_owned()));
 				}
+
 				self.state.update(|s| {
 					s.message = Some(Feedback::new(
 						Tone::Info,
@@ -139,20 +122,86 @@ impl Controller {
 					));
 					s.login = Some(status);
 				});
-				timer(Duration::from_millis(350)).await;
+
+				prelude::timer(Duration::from_millis(350)).await;
+
 				let client = AccountLoginController::new(profile.clone());
 				let cancel = self.state.with_untracked(|s| s.cancelling);
+
 				next = crate::background(async move {
 					if cancel { client.cancel(session).await } else { client.status(session).await }
 				})
 				.await;
 			}
+
 			self.finish(Some(Feedback::new(
 				Tone::Warning,
 				"Sign-in is unconfirmed. Check Accounts before trying again.",
 			)));
 		});
 	}
+}
+
+pub(super) fn account_needs_login(account: &AccountDto) -> bool {
+	account.observed_state == AccountObservedStateDto::AuthFailed
+		|| account.lifecycle_readiness == AccountLifecycleReadinessDto::CredentialAbsent
+		|| account.lifecycle_readiness == AccountLifecycleReadinessDto::Tombstoned
+		|| account_login_recovery_operation_id(account).is_some()
+}
+
+pub(super) fn account_readiness_status(account: &AccountDto) -> &'static str {
+	match account
+		.unsettled_operation
+		.as_ref()
+		.and_then(|operation| operation.recovery_code.as_ref())
+		.map(WireText::as_str)
+	{
+		Some("provider_refresh_rejected") => "Refresh rejected. Sign in again",
+		Some("provider_refresh_ambiguous" | "provider_refresh_outcome_unknown") =>
+			"Refresh unconfirmed. Sign in again",
+		Some("provider_access_rejected_after_refresh") => "Sign in again",
+		_ => account_readiness_label(account.lifecycle_readiness),
+	}
+}
+
+pub(super) fn codex_switch_available(account: &AccountDto) -> bool {
+	!account_needs_login(account)
+		&& account.unsettled_operation.is_none()
+		&& matches!(
+			account.lifecycle_readiness,
+			AccountLifecycleReadinessDto::Ready
+				| AccountLifecycleReadinessDto::CallbackCapabilityUnready
+		)
+}
+
+fn prepare(
+	method: AccountLoginMethod,
+	existing: Option<&AccountDto>,
+) -> Result<AccountLoginStart, &'static str> {
+	let session_id = service::identity()?;
+	let operation_id = service::identity()?;
+	let idempotency_key = service::command_key()?;
+	let install_mode = if let Some(account) = existing {
+		AccountLoginInstallMode::Reauthenticate {
+			operation_id,
+			account_id: account.account_id.clone(),
+			expected_revision: account.account_revision,
+			recovery_operation_id: account_login_recovery_operation_id(account),
+			idempotency_key,
+		}
+	} else {
+		AccountLoginInstallMode::Enroll {
+			operation_id,
+			account_id: service::identity()?,
+			enabled: true,
+			idempotency_key,
+		}
+	};
+	let start = AccountLoginStart { session_id, method, install_mode };
+
+	start.validate().map_err(|_| "Could not start sign-in. Try again.")?;
+
+	Ok(start)
 }
 
 fn account_login_status_label(status: &AccountLoginStatus, enrolling: bool) -> String {
@@ -221,38 +270,6 @@ fn account_login_recovery_operation_id(account: &AccountDto) -> Option<EntityId>
 	})
 }
 
-pub(super) fn account_needs_login(account: &AccountDto) -> bool {
-	account.observed_state == AccountObservedStateDto::AuthFailed
-		|| account.lifecycle_readiness == AccountLifecycleReadinessDto::CredentialAbsent
-		|| account.lifecycle_readiness == AccountLifecycleReadinessDto::Tombstoned
-		|| account_login_recovery_operation_id(account).is_some()
-}
-
-pub(super) fn account_readiness_status(account: &AccountDto) -> &'static str {
-	match account
-		.unsettled_operation
-		.as_ref()
-		.and_then(|operation| operation.recovery_code.as_ref())
-		.map(WireText::as_str)
-	{
-		Some("provider_refresh_rejected") => "Refresh rejected. Sign in again",
-		Some("provider_refresh_ambiguous" | "provider_refresh_outcome_unknown") =>
-			"Refresh unconfirmed. Sign in again",
-		Some("provider_access_rejected_after_refresh") => "Sign in again",
-		_ => account_readiness_label(account.lifecycle_readiness),
-	}
-}
-
-pub(super) fn codex_switch_available(account: &AccountDto) -> bool {
-	!account_needs_login(account)
-		&& account.unsettled_operation.is_none()
-		&& matches!(
-			account.lifecycle_readiness,
-			AccountLifecycleReadinessDto::Ready
-				| AccountLifecycleReadinessDto::CallbackCapabilityUnready
-		)
-}
-
 fn account_readiness_label(readiness: AccountLifecycleReadinessDto) -> &'static str {
 	match readiness {
 		AccountLifecycleReadinessDto::Ready => "Ready",
@@ -269,23 +286,29 @@ fn account_readiness_label(readiness: AccountLifecycleReadinessDto) -> &'static 
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::accounts::login::{
+		self, AccountDto, AccountLifecycleReadinessDto, AccountLoginInstallMode,
+		AccountLoginMethod, AccountObservedStateDto, EntityId,
+	};
 	use decodex_protocol::{AccountQuotaStateDto, AccountQuotaWindowDto};
 
 	#[test]
 	fn port_conflict_offers_device_code_only_when_adding_an_account() {
 		let failure = decodex_protocol::AccountLoginFailure::BrowserPortUnavailable;
 
-		assert!(account_login_failure_message(failure, true).contains("Device code"));
-		assert!(!account_login_failure_message(failure, false).contains("Device code"));
-		assert!(account_login_failure_message(failure, false).contains("1455"));
+		assert!(login::account_login_failure_message(failure, true).contains("Device code"));
+		assert!(!login::account_login_failure_message(failure, false).contains("Device code"));
+		assert!(login::account_login_failure_message(failure, false).contains("1455"));
 	}
 
 	#[test]
 	fn browser_and_device_enrollment_create_separate_service_owned_sessions() {
-		let browser = prepare(AccountLoginMethod::BrowserRedirect, None).expect("browser login");
-		let device = prepare(AccountLoginMethod::DeviceCode, None).expect("device login");
+		let browser =
+			login::prepare(AccountLoginMethod::BrowserRedirect, None).expect("browser login");
+		let device = login::prepare(AccountLoginMethod::DeviceCode, None).expect("device login");
+
 		assert_ne!(browser.session_id, device.session_id);
+
 		for start in [browser, device] {
 			assert!(start.validate().is_ok());
 			assert!(matches!(
@@ -294,6 +317,7 @@ mod tests {
 			));
 		}
 	}
+
 	#[test]
 	fn rejected_refresh_exposes_only_its_exact_relogin_takeover() {
 		let quota = |duration_minutes| AccountQuotaWindowDto {
@@ -328,22 +352,25 @@ mod tests {
 			),
 		});
 
-		assert_eq!(account_login_recovery_operation_id(&rejected), Some(recovery_operation_id));
-		assert_eq!(account_readiness_status(&rejected), "Refresh rejected. Sign in again");
+		assert_eq!(
+			login::account_login_recovery_operation_id(&rejected),
+			Some(recovery_operation_id)
+		);
+		assert_eq!(login::account_readiness_status(&rejected), "Refresh rejected. Sign in again");
 
 		rejected.unsettled_operation.as_mut().expect("recovery operation").recovery_code = Some(
 			decodex_protocol::WireText::new("provider_access_rejected_after_refresh")
 				.expect("access rejection code"),
 		);
 
-		assert!(account_login_recovery_operation_id(&rejected).is_some());
-		assert_eq!(account_readiness_status(&rejected), "Sign in again");
+		assert!(login::account_login_recovery_operation_id(&rejected).is_some());
+		assert_eq!(login::account_readiness_status(&rejected), "Sign in again");
 
 		rejected.unsettled_operation.as_mut().expect("recovery operation").recovery_code = Some(
 			decodex_protocol::WireText::new("credential_rotate_failed")
 				.expect("other recovery code"),
 		);
 
-		assert_eq!(account_login_recovery_operation_id(&rejected), None);
+		assert_eq!(login::account_login_recovery_operation_id(&rejected), None);
 	}
 }

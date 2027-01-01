@@ -5,35 +5,14 @@ use std::{
 	time::{Duration, Instant},
 };
 
-use decodex_protocol::AgentDispatchStateDto;
-use nsh_core::prelude::{
-	IntoElement, ParentElement, Signal, dynamic, effect, signal, spawn, timer, view,
-};
-use serde_json::{Value, json};
+use nsh_core::prelude::{self, IntoElement, ParentElement as _, Signal};
+use serde_json::Value;
 
-use super::{Client, Pending, Request, answer, control, note, row};
+use crate::requests::{self, Client, Pending, Request};
+use decodex_protocol::AgentDispatchStateDto;
 
 #[derive(Default)]
 pub(crate) struct Timers(Vec<(Pending, Clock)>);
-
-pub(super) fn nonblocking(request: &Value) -> bool {
-	request["isBlocking"].as_bool() == Some(false)
-}
-
-#[derive(Clone)]
-struct Clock(Rc<Cell<Option<Instant>>>);
-
-impl Clock {
-	fn remaining(&self, now: Instant) -> Option<u64> {
-		let elapsed = now.saturating_duration_since(self.0.get()?).as_secs();
-		Some(120_u64.saturating_sub(elapsed))
-	}
-
-	fn claim(&self, now: Instant) -> bool {
-		self.remaining(now) == Some(0) && self.0.take().is_some()
-	}
-}
-
 impl Timers {
 	fn find(&self, target: &Pending) -> Option<Clock> {
 		self.0
@@ -58,18 +37,41 @@ impl Timers {
 		if let Some(clock) = self.find(target) {
 			return clock;
 		}
+
 		let clock = Clock(Rc::new(Cell::new(Some(Instant::now()))));
+
 		self.0.push((target.clone(), clock.clone()));
+
 		clock
 	}
 }
 
+#[derive(Clone)]
+struct Clock(Rc<Cell<Option<Instant>>>);
+impl Clock {
+	fn remaining(&self, now: Instant) -> Option<u64> {
+		let elapsed = now.saturating_duration_since(self.0.get()?).as_secs();
+
+		Some(120_u64.saturating_sub(elapsed))
+	}
+
+	fn claim(&self, now: Instant) -> bool {
+		self.remaining(now) == Some(0) && self.0.take().is_some()
+	}
+}
+
+pub(super) fn nonblocking(request: &Value) -> bool {
+	request["isBlocking"].as_bool() == Some(false)
+}
+
 pub(super) fn prune(client: Client) {
-	effect(move || {
+	prelude::effect(move || {
 		let Some(snapshot) = client.snapshot.get() else { return };
+
 		if snapshot.connection_initializing || !client.connected.get() {
 			return;
 		}
+
 		client.question_timers.with(|timers| {
 			timers.0.retain(|(saved, _)| {
 				saved.source == snapshot.runtime_source
@@ -84,24 +86,29 @@ pub(super) fn prune(client: Client) {
 pub(super) fn countdown(request: Request, inputs: Vec<Signal<String>>) -> impl IntoElement {
 	let client = request.client;
 	let clock = client.question_timers.with(|timers| timers.start(&request.target));
-	let remaining = signal(None::<u64>);
+	let remaining = prelude::signal(None::<u64>);
 	let snooze = clock.clone();
 	let sent = request.sent;
-	effect(move || {
+
+	prelude::effect(move || {
 		if sent.get() || inputs.iter().any(|input| !input.get().is_empty()) {
 			snooze.0.set(None);
 			remaining.set(None);
 		}
 	});
+
 	let ticking = clock.clone();
-	spawn(async move {
+
+	prelude::spawn(async move {
 		while let Some(seconds) = ticking.remaining(Instant::now()) {
 			if seconds > 60 {
-				timer(Duration::from_secs(seconds - 60)).await;
+				prelude::timer(Duration::from_secs(seconds - 60)).await;
+
 				continue;
 			}
 			if seconds == 0 {
 				remaining.set(None);
+
 				let running = client.snapshot.with_untracked(|snapshot| {
 					snapshot.as_ref().is_some_and(|state| {
 						state.work_items.iter().any(|work| {
@@ -111,51 +118,59 @@ pub(super) fn countdown(request: Request, inputs: Vec<Signal<String>>) -> impl I
 						})
 					})
 				});
+
 				if running
 					&& request.current()
 					&& !client.has_chat_error()
 					&& ticking.claim(Instant::now())
 				{
-					if let Ok(action) =
-						answer(&request.details, &request.params, json!({"answers":{}}))
-					{
+					if let Ok(action) = requests::answer(
+						&request.details,
+						&request.params,
+						serde_json::json!({"answers":{}}),
+					) {
 						request.sent.set(true);
 						client.action(action);
 					}
+
 					return;
 				}
 			} else {
 				remaining.set(Some(seconds));
 			}
-			timer(Duration::from_secs(1)).await;
+
+			prelude::timer(Duration::from_secs(1)).await;
 		}
+
 		remaining.set(None);
 	});
-	dynamic(move || {
-		let Some(seconds) = remaining.get() else { return view() };
+
+	prelude::dynamic(move || {
+		let Some(seconds) = remaining.get() else { return prelude::view() };
 		let pause = clock.clone();
 		let unit = if seconds == 1 { "second" } else { "seconds" };
-		row().child(note(format!("Skipping this question in {seconds} {unit}."))).child(control(
-			"Keep open",
-			move || {
+
+		requests::row()
+			.child(requests::note(format!("Skipping this question in {seconds} {unit}.")))
+			.child(requests::control("Keep open", move || {
 				pause.0.set(None);
 				remaining.set(None);
-			},
-		))
+			}))
 	})
 }
 
 #[test]
 fn only_explicitly_nonblocking_questions_offer_skip_and_expiry() {
 	for request in [
-		json!({}),
-		json!({"isBlocking":true}),
-		json!({"isBlocking":"false"}),
-		json!({"autoResolutionMs":1}),
+		serde_json::json!({}),
+		serde_json::json!({"isBlocking":true}),
+		serde_json::json!({"isBlocking":"false"}),
+		serde_json::json!({"autoResolutionMs":1}),
 	] {
 		assert!(!nonblocking(&request));
 	}
-	assert!(nonblocking(&json!({"isBlocking":false,"autoResolutionMs":1})));
+
+	assert!(nonblocking(&serde_json::json!({"isBlocking":false,"autoResolutionMs":1})));
 }
 
 #[test]
@@ -163,6 +178,7 @@ fn an_idle_question_can_expire_once_and_editing_disables_expiry() {
 	let start = Instant::now();
 	let clock = Clock(Rc::new(Cell::new(Some(start))));
 	let at = |seconds| start + Duration::from_secs(seconds);
+
 	assert_eq!(clock.remaining(at(59)), Some(61));
 	assert_eq!(clock.remaining(at(60)), Some(60));
 	assert!(!clock.claim(at(119)));
@@ -170,6 +186,8 @@ fn an_idle_question_can_expire_once_and_editing_disables_expiry() {
 	assert!(!clock.claim(at(121)));
 
 	let snoozed = Clock(Rc::new(Cell::new(Some(start))));
+
 	snoozed.0.set(None);
+
 	assert!(!snoozed.claim(at(121)));
 }

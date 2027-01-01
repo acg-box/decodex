@@ -132,13 +132,14 @@ async fn installed_native_qualified_defaults_preserve_multi_agent_selection() {
 async fn qualify_defaults(selection: &str, enabled: bool, opt_in: Option<bool>) {
 	let binary = env::var_os("DECODEX_TEST_CODEX_BINARY").expect("native binary");
 	let home = tempfile::tempdir().expect("isolated home");
-
 	let mut settings = format!("[features]\nmulti_agent_v2={selection}\n");
+
 	if let Some(enabled) = opt_in {
 		settings.push_str(&format!(
 			"config_tools={enabled}\nsubagent_default_context_limits={enabled}\n"
 		));
 	}
+
 	fs::write(home.path().join("config.toml"), settings).expect("native selection fixture");
 
 	let profile = attested_profile(&binary, home.path());
@@ -166,8 +167,8 @@ async fn qualify_defaults(selection: &str, enabled: bool, opt_in: Option<bool>) 
 		.request("config/read", serde_json::json!({"includeLayers":false}))
 		.await
 		.expect("native config");
-
 	let features = &config["config"]["features"];
+
 	for name in ["subagent_default_context_limits", "config_tools"] {
 		assert_eq!(
 			features[name].as_bool(),
@@ -175,6 +176,7 @@ async fn qualify_defaults(selection: &str, enabled: bool, opt_in: Option<bool>) 
 			"{name} should follow the native configuration"
 		);
 	}
+
 	assert_eq!(features["agent_message_board"], true);
 	assert_eq!(features["step_model_switching"], true);
 	assert_eq!(features["mcp_direct_call_mixed_output"], true);

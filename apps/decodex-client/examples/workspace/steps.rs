@@ -1,7 +1,11 @@
 //! Public projection fixtures. These rows never invoke a tool or a provider.
+use crate::SAMPLE_MODEL;
 use decodex_protocol::{
-	AgentActivityAction, AgentActivityDetailResult, AgentActivityDto, AgentTimelineContent,
+	AgentActivityAction, AgentActivityDetailResult, AgentActivityDto, AgentCollaborationDto,
+	AgentSpendDto, AgentTimelineContent, AgentTurnTimingDto, AgentTurnUsageDto,
+	AgentUsageDetailsDto, ItemContextRequest, ItemContextResult,
 };
+
 pub(super) fn metrics(saved: &mut [AgentTimelineContent], time: i64) {
 	for (i, item) in saved.iter_mut().rev().enumerate() {
 		if let AgentTimelineContent::TurnBoundary {
@@ -14,19 +18,19 @@ pub(super) fn metrics(saved: &mut [AgentTimelineContent], time: i64) {
 		{
 			*started_at_micros = Some(time - 420_000_000 - i as i64 * 60_000_000);
 			*completed_at_micros = started_at_micros.map(|t| t + 3_248_000);
-			*timing = Some(decodex_protocol::AgentTurnTimingDto {
+			*timing = Some(AgentTurnTimingDto {
 				model_output_ms: Some(2_560),
 				tool_activity_ms: Some(740),
 				..Default::default()
 			});
-			*usage = Some(decodex_protocol::AgentTurnUsageDto {
-				input_tokens: 1250 + i as u64 * 21,
+			*usage = Some(AgentTurnUsageDto {
+				input_tokens: 1_250 + i as u64 * 21,
 				output_tokens: 87 + i as u64,
-				details: Some(decodex_protocol::AgentUsageDetailsDto {
+				details: Some(AgentUsageDetailsDto {
 					turn_cached_input: Some(1_000),
 					turn_reasoning_output: Some(34),
 					responses: Some(2),
-					spend: Some(decodex_protocol::AgentSpendDto {
+					spend: Some(AgentSpendDto {
 						usd_micros: 7_500,
 						estimated: true,
 						partial: false,
@@ -38,39 +42,12 @@ pub(super) fn metrics(saved: &mut [AgentTimelineContent], time: i64) {
 		}
 	}
 }
-fn operation(
-	turn: &str,
-	key: &str,
-	label: String,
-	action: AgentActivityAction,
-	duration: u64,
-) -> AgentTimelineContent {
-	let mut entry = super::item(turn, "commandExecution", "");
-	if let AgentTimelineContent::Item { item_id, activity, .. } = &mut entry {
-		*item_id = format!("{turn}-{key}");
-		*activity = Some(AgentActivityDto {
-			action: Some(action),
-			turn_id: turn.into(),
-			item_id: item_id.clone(),
-			label,
-			kind: "commandExecution".into(),
-			status: "completed".into(),
-			detail: "Exit code 0".into(),
-			duration_ms: Some(duration),
-			native_timestamp_ms: None,
-			retained_output_lines: Some(2),
-			mcp_progress: None,
-			plugin_id: None,
-			read_only_hint: None,
-		});
-	}
-	entry
-}
 
 pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
 	["started", "interacted", "completed", "interacted"].into_iter().enumerate().map(
 		|(i, event)| {
 			let mut entry = super::item("turn-live", "subAgentActivity", "");
+
 			if let AgentTimelineContent::Item { item_id, activity, collaboration, .. } = &mut entry
 			{
 				*item_id = format!("viewpoint-{}", i + 1);
@@ -89,17 +66,18 @@ pub(super) fn exchanges() -> impl Iterator<Item = AgentTimelineContent> {
 					plugin_id: None,
 					read_only_hint: None,
 				});
-				*collaboration = Some(decodex_protocol::AgentCollaborationDto {
+				*collaboration = Some(AgentCollaborationDto {
 					sender_thread_id: "lisbon-thread".into(),
 					receiver_thread_ids: vec!["viewpoint-thread".into()],
 					tool: format!("subAgentActivity/{event}"),
 					status: event.into(),
 					prompt: String::new(),
-					model: (i == 0).then(|| super::SAMPLE_MODEL.into()),
+					model: (i == 0).then(|| SAMPLE_MODEL.into()),
 					reasoning_effort: (i == 0).then(|| "medium".into()),
 					results: vec![],
 				});
 			}
+
 			entry
 		},
 	)
@@ -112,10 +90,12 @@ pub(super) fn sample(
 	summary: &str,
 ) -> [AgentTimelineContent; 5] {
 	let mut note = super::item(turn, "agentMessage", summary);
+
 	if let AgentTimelineContent::Item { item_id, phase, .. } = &mut note {
 		*item_id = format!("{turn}-note");
 		*phase = Some("commentary".into());
 	}
+
 	[
 		operation(
 			turn,
@@ -144,7 +124,7 @@ pub(super) fn sample(
 			"search",
 			"Searched in notes".into(),
 			AgentActivityAction::Search(Some("notes".into())),
-			1060,
+			1_060,
 		),
 	]
 }
@@ -152,17 +132,18 @@ pub(super) fn sample(
 pub(super) fn context(
 	thread: &str,
 	items: &[AgentTimelineContent],
-	request: decodex_protocol::ItemContextRequest,
-) -> decodex_protocol::ItemContextResult {
-	use decodex_protocol::ItemContextResult;
+	request: ItemContextRequest,
+) -> ItemContextResult {
 	let same_turn = items
 		.iter()
 		.filter(|row| matches!(row, AgentTimelineContent::Item { turn_id, .. } if turn_id == request.turn_id.as_str()))
 		.cloned().collect::<Vec<_>>();
+
 	if thread != request.thread_id.as_str() || request.cursor.is_some() ||
 		!same_turn.iter().any(|row| matches!(row, AgentTimelineContent::Item { item_id, .. } if item_id == request.item_id.as_str())) {
 		return ItemContextResult::Unavailable;
 	}
+
 	ItemContextResult::Available {
 		request,
 		items: same_turn,
@@ -179,6 +160,7 @@ pub(super) fn output(
 	if !items.iter().any(|item|matches!(item,AgentTimelineContent::Item{turn_id,item_id,activity:Some(_),..} if turn==turn_id && item_id==id)){
         return AgentActivityDetailResult::Unavailable;
     }
+
 	let body = match id {
 		"turn-live-review" =>
 			"Check the route for obstacles and ask the reviewer for a step-free approach.",
@@ -194,10 +176,42 @@ pub(super) fn output(
 		"turn-live-files" | "turn-live-search" => "route.md\nlandmarks.csv",
 		_ => return AgentActivityDetailResult::Unavailable,
 	};
+
 	AgentActivityDetailResult::Available {
 		text: body.into(),
 		truncated: false,
 		offset: 0,
 		next: None,
 	}
+}
+
+fn operation(
+	turn: &str,
+	key: &str,
+	label: String,
+	action: AgentActivityAction,
+	duration: u64,
+) -> AgentTimelineContent {
+	let mut entry = super::item(turn, "commandExecution", "");
+
+	if let AgentTimelineContent::Item { item_id, activity, .. } = &mut entry {
+		*item_id = format!("{turn}-{key}");
+		*activity = Some(AgentActivityDto {
+			action: Some(action),
+			turn_id: turn.into(),
+			item_id: item_id.clone(),
+			label,
+			kind: "commandExecution".into(),
+			status: "completed".into(),
+			detail: "Exit code 0".into(),
+			duration_ms: Some(duration),
+			native_timestamp_ms: None,
+			retained_output_lines: Some(2),
+			mcp_progress: None,
+			plugin_id: None,
+			read_only_hint: None,
+		});
+	}
+
+	entry
 }

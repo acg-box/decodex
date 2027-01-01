@@ -1,6 +1,7 @@
 //! Describe native non-text content without copying bytes, paths or signed URLs into history.
 use serde_json::Value;
 
+use crate::agent::selected_input;
 use decodex_protocol::{
 	AgentAttachmentDto, AgentTimelineAttachment, AgentTimelineAttachmentSource,
 };
@@ -11,22 +12,29 @@ pub(super) fn user_text(
 	omitted: &mut bool,
 ) -> Option<String> {
 	let parts = item["content"].as_array()?;
-	if let Some((prompt, labels)) = crate::agent::selected_input::split(parts) {
+
+	if let Some((prompt, labels)) = selected_input::split(parts) {
 		for label in labels {
 			if attachments.len() == 16 {
 				*omitted = true;
+
 				break;
 			}
+
 			let (attachment, shortened) = make(
 				label.index,
 				label.kind,
 				&label.name,
 				AgentTimelineAttachmentSource::Reference,
 			);
+
 			attachments.push(attachment);
+
 			*omitted |= shortened;
 		}
+
 		attachments.sort_by_key(|part| part.index);
+
 		return Some(prompt.to_owned());
 	}
 
@@ -35,6 +43,7 @@ pub(super) fn user_text(
 		.filter(|part| part["type"] == "text")
 		.map(|part| part["text"].as_str())
 		.collect::<Option<Vec<_>>>()?;
+
 	Some(text.join("\n"))
 }
 

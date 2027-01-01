@@ -1,13 +1,13 @@
 //! Exercise the pinned app-server with local Responses and MCP Tasks endpoints.
 use std::{
-	env, fs,
+	env, fs, iter,
 	sync::{
 		Arc,
 		atomic::{AtomicBool, AtomicUsize, Ordering},
 	},
 };
 
-use axum::{Router, routing::post};
+use axum::{Router, routing};
 use serde_json::Value;
 use tokio::{net::TcpListener, time};
 
@@ -18,6 +18,7 @@ use crate::{
 	},
 	agent::timeline,
 };
+use decodex_codex::app_server_client::AppServerClient;
 use decodex_protocol::AgentTimelineContent;
 
 const STATUS: &str = "Scanning 12 of 30 partitions";
@@ -40,6 +41,7 @@ fn warehouse(body: &str, finish: bool) -> String {
 		Some("tools/call") => {
 			task["resultType"] = "task".into();
 			task["statusMessage"] = "Queued".into();
+
 			task
 		},
 		Some("tasks/get") => {
@@ -72,7 +74,7 @@ async fn native_task_progress_updates_the_original_row_until_completion() {
 	let seen = finish.clone();
 	let router = Router::new().route(
 		"/mcp",
-		post(move |body: String| async move {
+		routing::post(move |body: String| async move {
 			([("content-type", "application/json")], warehouse(&body, seen.load(Ordering::Acquire)))
 		}),
 	);
@@ -155,6 +157,7 @@ default_tools_approval_mode="approve"
 			if method == "turn/completed" && params["turn"]["id"] == turn {
 				assert_eq!(params["turn"]["status"], "completed");
 				assert!(completed);
+
 				break;
 			}
 			if params["turnId"] != turn || params["item"]["type"] != "mcpToolCall" {
@@ -165,6 +168,7 @@ default_tools_approval_mode="approve"
 
 			if method == "item/started" {
 				verify_progress(&session.client, thread, id, &params).await;
+
 				finish.store(true, Ordering::Release);
 			} else if method == "item/completed" {
 				assert!(finish.load(Ordering::Acquire));
@@ -182,12 +186,7 @@ default_tools_approval_mode="approve"
 	responses.abort();
 }
 
-async fn verify_progress(
-	client: &decodex_codex::app_server_client::AppServerClient,
-	thread: &str,
-	id: &str,
-	params: &Value,
-) {
+async fn verify_progress(client: &AppServerClient, thread: &str, id: &str, params: &Value) {
 	let mut content = timeline::ordinary(params).expect("live MCP item");
 	let AgentTimelineContent::Item { activity: Some(observed), .. } = content.clone() else {
 		panic!("tool row")
@@ -195,11 +194,12 @@ async fn verify_progress(
 	let mut observed = [observed];
 
 	loop {
-		timeline::apply_mcp_progress(client, thread, std::iter::once(&mut content), &mut observed);
+		timeline::apply_mcp_progress(client, thread, iter::once(&mut content), &mut observed);
 
 		if observed[0].mcp_progress.as_deref() == Some(STATUS) {
 			break;
 		}
+
 		time::sleep(Duration::from_millis(10)).await;
 	}
 

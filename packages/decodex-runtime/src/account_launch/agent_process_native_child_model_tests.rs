@@ -47,6 +47,7 @@ fn spawn_spec(body: &Value) -> &Value {
 		.as_array()
 		.and_then(|items| items.iter().rfind(|item| item["type"] == "additional_tools"))
 		.unwrap_or(body);
+
 	tools["tools"]
 		.as_array()
 		.expect("outbound tools")

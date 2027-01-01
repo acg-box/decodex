@@ -2,6 +2,8 @@
 
 #[path = "agent_process_native_cold_settings_tests.rs"] pub(crate) mod cold_settings;
 
+#[path = "agent_process_native_effort_tests.rs"] pub(in crate::account_launch) mod effort;
+
 #[path = "agent_process_native_archive_tests.rs"] mod archive;
 #[cfg(target_os = "macos")]
 #[path = "agent_process_native_assistant_speed_tests.rs"]
@@ -16,7 +18,6 @@ mod assistant_speed;
 #[path = "agent_process_native_context_tests.rs"] mod context;
 #[path = "agent_process_native_detail_tests.rs"] mod detail;
 #[path = "agent_process_native_discovery_tests.rs"] mod discovery;
-#[path = "agent_process_native_effort_tests.rs"] pub(in crate::account_launch) mod effort;
 #[path = "agent_process_native_file_approval_tests.rs"] mod file_approval;
 #[path = "agent_process_native_file_image_tests.rs"] mod file_image;
 #[path = "agent_process_native_flex_tests.rs"] mod flex;
@@ -84,10 +85,11 @@ use crate::{
 		AccountBinding, AgentProcessBridge, AppServerClient, Arc, AtomicBool, ClientError,
 		InboundFrame, JoinHandle, Ordering, ServerEvent, Value, Write, mpsc, mpsc::Receiver,
 	},
-	agent::{timeline, timeline::media::Transfers},
+	agent::{AgentConfig, timeline, timeline::media::Transfers},
 	agent_usage_estimate::{Source, SourceKey},
 };
-use decodex_core::{AccountId, ProcessGenerationId};
+use decodex_core::{AccountId, DecodexRoot, ProcessGenerationId};
+use decodex_database::SqliteStore;
 use decodex_protocol::{
 	AgentMediaRequest, AgentMediaResult, AgentTimelineContent, AgentTimelineEntry, EntityId,
 };
@@ -218,6 +220,25 @@ impl Drop for NativeSession {
 			let _ = reader.join();
 		}
 	}
+}
+
+fn start_read_only_agent(binary: &OsStr, home: &Path) -> (SqliteStore, NativeSession, AgentConfig) {
+	let root = DecodexRoot::new(
+		home.canonicalize().expect("resolve the temporary agent home").join("state"),
+	)
+	.expect("create the test state root");
+
+	root.paths().ensure_layout().expect("prepare the test state directories");
+
+	let store = SqliteStore::open(&root.paths()).expect("open the test database");
+	let session = NativeSession::start(binary, home);
+	let mut config =
+		AgentConfig::new("gpt-5.6-sol".into(), "medium".into(), home.display().to_string());
+
+	config.sandbox = "read-only".into();
+	config.approval_policy = serde_json::json!("never");
+
+	(store, session, config)
 }
 
 #[tokio::test]

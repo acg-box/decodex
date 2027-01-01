@@ -1,18 +1,40 @@
 //! Keep paired cases on the delivery that prompted the change.
 //! A new case reuses its limits and criterion, never the previous predictions.
-use super::{
-	Client, EntityId, FeedbackKind, ReviewPoint, Target, WorkCommand, WorkFeedback, WorkPortfolio,
-	action, actions, body, editor, heading, note,
-};
+use nsh_base::MenuButtonItem;
+use nsh_core::prelude::{self, Element as _, ParentElement as _, Signal, Styled as _, View};
+
 use crate::work::{
+	self,
 	drafts::{Draft, Form},
-	filter_menu, primary, response, search,
+	feedback::{
+		Client, EntityId, FeedbackKind, ReviewPoint, Target, WorkCommand, WorkFeedback,
+		WorkPortfolio, editor,
+	},
 };
 use decodex_protocol::work::{MethodCheck, MethodDecision, MethodResult};
-use nsh_base::MenuButtonItem;
-use nsh_core::prelude::{
-	Element, ParentElement, Signal, Styled, View, dynamic, px, signal, view, when,
-};
+
+const RESULTS: &[(&str, MethodResult)] = &[
+	("Current method", MethodResult::Baseline),
+	("Proposed method", MethodResult::Proposed),
+	("Tie", MethodResult::Tie),
+	("Mixed results", MethodResult::Mixed),
+	("Not comparable", MethodResult::Incomparable),
+	("Missing evidence", MethodResult::Unknown),
+];
+const DECISIONS: &[(&str, Choice)] = &[
+	("Decide later", Choice::Undecided),
+	("Keep the change", Choice::Keep),
+	("Limit its use", Choice::Narrow),
+	("Retire the change", Choice::Retire),
+];
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Choice {
+	Undecided,
+	Keep,
+	Narrow,
+	Retire,
+}
 
 pub(super) fn verdict(value: MethodResult) -> &'static str {
 	match value {
@@ -26,13 +48,13 @@ pub(super) fn verdict(value: MethodResult) -> &'static str {
 }
 
 pub(super) fn summary(m: &MethodCheck, criterion: &str) -> View {
-	view()
-		.gap(px(4.))
-		.child(heading(&m.case_name).selectable(true))
-		.child(note(format!("Test scope: {}", m.scope)).selectable(true))
-		.child(body(format!("Current: {}", m.baseline)).selectable(true))
-		.child(body(format!("Proposed: {}", m.proposed)).selectable(true))
-		.child(note(format!("Criterion: {criterion}")).selectable(true))
+	prelude::view()
+		.gap(prelude::px(4.))
+		.child(work::heading(&m.case_name).selectable(true))
+		.child(work::note(format!("Test scope: {}", m.scope)).selectable(true))
+		.child(work::body(format!("Current: {}", m.baseline)).selectable(true))
+		.child(work::body(format!("Proposed: {}", m.proposed)).selectable(true))
+		.child(work::note(format!("Criterion: {criterion}")).selectable(true))
 }
 
 pub(super) fn conclusion(feedback: &FeedbackKind) -> Option<View> {
@@ -43,37 +65,8 @@ pub(super) fn conclusion(feedback: &FeedbackKind) -> Option<View> {
 		MethodDecision::Retire => "Retire the change for these cases.".into(),
 		MethodDecision::Narrow { scope } => format!("Limited to: {scope}"),
 	};
-	Some(view().child(body(text).selectable(true)))
-}
 
-// The list puts pending reviews first. Prefer the latest explicit conclusion
-// over a reminder or a later case that did not yield comparable evidence.
-fn previous<'a>(feedback_id: &str, p: &'a WorkPortfolio) -> Option<(&'a str, &'a str)> {
-	let candidates = || {
-		p.review_points.iter().filter_map(|saved| {
-			let methods = saved.point.methods.as_ref()?;
-			(saved.cancelled_at_micros.is_none() && methods.feedback_id == feedback_id)
-				.then_some((saved, methods))
-		})
-	};
-	for entry in &p.feedback {
-		let FeedbackKind::Methods { decision, .. } = &entry.feedback else { continue };
-		let Some((saved, methods)) =
-			candidates().find(|(saved, _)| saved.feedback_id.as_ref() == Some(&entry.id))
-		else {
-			continue;
-		};
-		let scope = match decision {
-			MethodDecision::Undecided => continue,
-			MethodDecision::Retire => return Some(("", "")),
-			MethodDecision::Narrow { scope } => scope,
-			MethodDecision::Keep => &methods.scope,
-		};
-		return Some((scope.as_str(), &saved.point.expected));
-	}
-	candidates()
-		.max_by_key(|(s, _)| s.created_at_micros)
-		.map(|(saved, m)| (m.scope.as_str(), saved.point.expected.as_str()))
+	Some(prelude::view().child(work::body(text).selectable(true)))
 }
 
 pub(super) fn offer(
@@ -92,7 +85,7 @@ pub(super) fn offer(
 		result: entry.result_id.clone(),
 	};
 	let feedback = entry.id.clone();
-	let open = signal(false);
+	let open = prelude::signal(false);
 	let draft = Draft::new(&entry.work_id, &entry.requirements_id, Form::Method(feedback.clone()));
 	let label = if draft.has_text() {
 		"Resume method check…"
@@ -101,149 +94,18 @@ pub(super) fn offer(
 	} else {
 		"Try another case…"
 	};
-	view().gap(px(5.)).child(
-		when(move || !open.get(), move || actions().child(action(label, move || open.set(true))))
-			.otherwise(move || {
-				plan(
-					client,
-					target.clone(),
-					draft,
-					feedback.clone(),
-					(&scope, &criterion),
-					move || open.set(false),
-				)
-			}),
+
+	prelude::view().gap(prelude::px(5.)).child(
+		prelude::when(
+			move || !open.get(),
+			move || work::actions().child(work::action(label, move || open.set(true))),
+		)
+		.otherwise(move || {
+			plan(client, target.clone(), draft, feedback.clone(), (&scope, &criterion), move || {
+				open.set(false)
+			})
+		}),
 	)
-}
-
-fn plan(
-	client: Client,
-	target: Target,
-	draft: Draft,
-	feedback_id: String,
-	previous: (&str, &str),
-	close: impl Fn() + Copy + 'static,
-) -> View {
-	let case = draft.field("case", String::new());
-	let scope = draft.field("scope", previous.0.into());
-	let criterion = draft.field("criterion", previous.1.into());
-	let baseline = draft.field("baseline", String::new());
-	let proposed = draft.field("proposed", String::new());
-	let today = editor::today(client);
-	let day = draft.field("date", today.clone());
-	let long = move || {
-		case.with(|s| s.trim().len() > 512)
-			|| scope.with(|s| s.trim().len() > 2048)
-			|| [baseline, proposed].iter().any(|v| v.with(|s| s.trim().len() > 4096))
-			|| criterion.with(|s| s.trim().len() > 16384)
-	};
-	let valid_date = nsh_core::prelude::computed(move || {
-		day.with(|s| editor::calendar(s.trim()) && s.trim() >= today.as_str())
-	});
-	let disabled = move || {
-		client.busy.get()
-			|| long()
-			|| !valid_date.get()
-			|| [case, scope, criterion, baseline, proposed].into_iter().any(editor::invalid)
-	};
-	let save = move || {
-		if disabled() {
-			return;
-		}
-		let field = |v: Signal<String>| v.get_untracked().trim().to_owned();
-		let methods = MethodCheck {
-			feedback_id: feedback_id.clone(),
-			case_name: field(case),
-			scope: field(scope),
-			baseline: field(baseline),
-			proposed: field(proposed),
-		};
-		draft.submit(
-			client,
-			&target.owner,
-			WorkCommand::PlanReview {
-				point: ReviewPoint {
-					id: crate::request_id(),
-					work_id: target.work_id.clone(),
-					requirements_id: target.revision.clone(),
-					result_id: target.result.clone(),
-					review_on: field(day),
-					expected: field(criterion),
-					methods: Some(Box::new(methods)),
-				},
-			},
-		);
-	};
-	view()
-		.gap(px(6.))
-		.child(heading("Compare methods on a new case"))
-		.child(note(
-			"Save both predictions before checking the result. You and the owner can read them.",
-		))
-		.child(note("Case or period"))
-		.child(search("Name the new case or period", case))
-		.child(note("Test scope"))
-		.child(search("Which cases are you testing?", scope))
-		.child(note("Current method"))
-		.child(response("Describe the current method and its prediction", baseline))
-		.child(note("Proposed method"))
-		.child(response("Describe the change and its prediction", proposed))
-		.child(note("How will you judge both methods?"))
-		.child(response("Use the same measure and conditions", criterion))
-		.child(note("Review date"))
-		.child(search("Review date (YYYY-MM-DD)", day))
-		.child(when(
-			move || !valid_date.get(),
-			|| note("Choose today or a later date (YYYY-MM-DD)."),
-		))
-		.child(when(long, || note("Shorten the case, scope or prediction before saving.")))
-		.child(actions().child(primary("Save comparison plan", save).disabled(disabled)).child(
-			action("Cancel", move || {
-				draft.discard();
-				close()
-			}),
-		))
-}
-
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Choice {
-	Undecided,
-	Keep,
-	Narrow,
-	Retire,
-}
-
-const RESULTS: &[(&str, MethodResult)] = &[
-	("Current method", MethodResult::Baseline),
-	("Proposed method", MethodResult::Proposed),
-	("Tie", MethodResult::Tie),
-	("Mixed results", MethodResult::Mixed),
-	("Not comparable", MethodResult::Incomparable),
-	("Missing evidence", MethodResult::Unknown),
-];
-const DECISIONS: &[(&str, Choice)] = &[
-	("Decide later", Choice::Undecided),
-	("Keep the change", Choice::Keep),
-	("Limit its use", Choice::Narrow),
-	("Retire the change", Choice::Retire),
-];
-
-fn choice<T: Copy + Eq + 'static>(
-	name: &'static str,
-	items: &'static [(&'static str, T)],
-	value: Signal<Option<T>>,
-) -> View {
-	view().gap(px(4.)).child(heading(name)).child(actions().child(dynamic(move || {
-		let current = value.get();
-		let label = items.iter().find(|(_, v)| Some(*v) == current).map_or("Choose…", |v| v.0);
-		let menu = items
-			.iter()
-			.map(|&(label, item)| MenuButtonItem::new(label, label).checked(Some(item) == current))
-			.collect();
-		filter_menu(name, label, menu, move |id| {
-			value.set(items.iter().find(|v| v.0 == id).map(|v| v.1));
-		})
-	})))
 }
 
 pub(super) fn record(
@@ -260,19 +122,9 @@ pub(super) fn record(
 	let finding = draft.field("finding", String::new());
 	let source = draft.field("source", String::new());
 	let scope = draft.field("scope", String::new());
-	let result = signal(None::<MethodResult>);
-	let decision = signal(Some(Choice::Undecided));
-	let comparable = move || {
-		matches!(
-			result.get(),
-			Some(
-				MethodResult::Baseline
-					| MethodResult::Proposed
-					| MethodResult::Tie
-					| MethodResult::Mixed
-			)
-		)
-	};
+	let result = prelude::signal(None::<MethodResult>);
+	let decision = prelude::signal(Some(Choice::Undecided));
+	let comparable = move || is_comparable(result.get());
 	let limited = move || comparable() && decision.get() == Some(Choice::Narrow);
 	let date_hint = if planned_on == today {
 		format!("Use today’s date ({today}).")
@@ -286,14 +138,13 @@ pub(super) fn record(
 				|| s.trim() < planned_on.as_str()
 		})
 	};
-	let unchanged = nsh_core::prelude::computed(move || {
-		limited() && scope.with(|s| s.trim() == original_scope.trim())
-	});
+	let unchanged =
+		prelude::computed(move || limited() && scope.with(|s| s.trim() == original_scope.trim()));
 	let source_needed = move || result.get() != Some(MethodResult::Unknown);
 	let long = move || {
-		source.with(|s| s.trim().len() > 4096)
-			|| finding.with(|s| s.trim().len() > 16384)
-			|| (limited() && scope.with(|s| s.trim().len() > 2048))
+		source.with(|s| s.trim().len() > 4_096)
+			|| finding.with(|s| s.trim().len() > 16_384)
+			|| (limited() && scope.with(|s| s.trim().len() > 2_048))
 	};
 	let valid = move || {
 		result.get().is_some()
@@ -308,6 +159,7 @@ pub(super) fn record(
 		if client.busy.get_untracked() || !valid() || blocked() {
 			return;
 		}
+
 		let Some(result) = result.get_untracked() else { return };
 		let decision = match decision.get_untracked() {
 			Some(Choice::Keep) if comparable() => MethodDecision::Keep,
@@ -317,6 +169,7 @@ pub(super) fn record(
 			_ => MethodDecision::Undecided,
 		};
 		let reference = source.get_untracked().trim().to_owned();
+
 		draft.submit(
 			client,
 			&target.owner,
@@ -339,44 +192,224 @@ pub(super) fn record(
 		);
 	};
 	let invalid = date_error.clone();
-	view()
-		.gap(px(6.))
+
+	prelude::view()
+		.gap(prelude::px(6.))
 		.child(choice("Which worked better?", RESULTS, result))
-		.child(note("Observed result"))
-		.child(response("Describe the differences you observed", finding))
-		.child(dynamic(move || {
-			note(if source_needed() { "Source (required)" } else { "Source (optional)" })
+		.child(work::note("Observed result"))
+		.child(work::response("Describe the differences you observed", finding))
+		.child(prelude::dynamic(move || {
+			work::note(if source_needed() { "Source (required)" } else { "Source (optional)" })
 		}))
-		.child(search("Source or reference", source))
-		.child(note("Observation date"))
-		.child(search("Observation date (YYYY-MM-DD)", day))
-		.child(when(invalid, move || note(date_hint.clone())))
-		.child(when(comparable, move || choice("Use the proposed method?", DECISIONS, decision)))
-		.child(when(limited, move || {
-			view()
-				.gap(px(6.))
-				.child(note("Use only for"))
-				.child(response("Enter a smaller group of cases", scope))
+		.child(work::search("Source or reference", source))
+		.child(work::note("Observation date"))
+		.child(work::search("Observation date (YYYY-MM-DD)", day))
+		.child(prelude::when(invalid, move || work::note(date_hint.clone())))
+		.child(prelude::when(comparable, move || {
+			choice("Use the proposed method?", DECISIONS, decision)
 		}))
-		.child(when(move || unchanged.get(), || note("Describe a narrower scope for the change.")))
-		.child(when(long, || note("Shorten the finding, source or scope.")))
-		.child(note("Agent instructions stay unchanged."))
+		.child(prelude::when(limited, move || {
+			prelude::view()
+				.gap(prelude::px(6.))
+				.child(work::note("Use only for"))
+				.child(work::response("Enter a smaller group of cases", scope))
+		}))
+		.child(prelude::when(
+			move || unchanged.get(),
+			|| work::note("Describe a narrower scope for the change."),
+		))
+		.child(prelude::when(long, || work::note("Shorten the finding, source or scope.")))
+		.child(work::note("Agent instructions stay unchanged."))
 		.child(
-			actions()
+			work::actions()
 				.child(
-					primary("Save comparison", save)
+					work::primary("Save comparison", save)
 						.disabled(move || client.busy.get() || date_error() || !valid()),
 				)
-				.child(action("Cancel", move || {
+				.child(work::action("Cancel", move || {
 					draft.discard();
+
 					close()
 				})),
 		)
 }
 
+fn is_comparable(result: Option<MethodResult>) -> bool {
+	matches!(
+		result,
+		Some(
+			MethodResult::Baseline
+				| MethodResult::Proposed
+				| MethodResult::Tie
+				| MethodResult::Mixed
+		)
+	)
+}
+
+// The list puts pending reviews first. Prefer the latest explicit conclusion
+// over a reminder or a later case that did not yield comparable evidence.
+fn previous<'a>(feedback_id: &str, p: &'a WorkPortfolio) -> Option<(&'a str, &'a str)> {
+	let candidates = || {
+		p.review_points.iter().filter_map(|saved| {
+			let methods = saved.point.methods.as_ref()?;
+
+			(saved.cancelled_at_micros.is_none() && methods.feedback_id == feedback_id)
+				.then_some((saved, methods))
+		})
+	};
+
+	for entry in &p.feedback {
+		let FeedbackKind::Methods { decision, .. } = &entry.feedback else { continue };
+		let Some((saved, methods)) =
+			candidates().find(|(saved, _)| saved.feedback_id.as_ref() == Some(&entry.id))
+		else {
+			continue;
+		};
+		let scope = match decision {
+			MethodDecision::Undecided => continue,
+			MethodDecision::Retire => return Some(("", "")),
+			MethodDecision::Narrow { scope } => scope,
+			MethodDecision::Keep => &methods.scope,
+		};
+
+		return Some((scope.as_str(), &saved.point.expected));
+	}
+
+	candidates()
+		.max_by_key(|(s, _)| s.created_at_micros)
+		.map(|(saved, m)| (m.scope.as_str(), saved.point.expected.as_str()))
+}
+
+fn plan(
+	client: Client,
+	target: Target,
+	draft: Draft,
+	feedback_id: String,
+	previous: (&str, &str),
+	close: impl Fn() + Copy + 'static,
+) -> View {
+	let case = draft.field("case", String::new());
+	let scope = draft.field("scope", previous.0.into());
+	let criterion = draft.field("criterion", previous.1.into());
+	let baseline = draft.field("baseline", String::new());
+	let proposed = draft.field("proposed", String::new());
+	let today = editor::today(client);
+	let day = draft.field("date", today.clone());
+	let long = move || {
+		case.with(|s| s.trim().len() > 512)
+			|| scope.with(|s| s.trim().len() > 2_048)
+			|| [baseline, proposed].iter().any(|v| v.with(|s| s.trim().len() > 4_096))
+			|| criterion.with(|s| s.trim().len() > 16_384)
+	};
+	let valid_date = prelude::computed(move || {
+		day.with(|s| editor::calendar(s.trim()) && s.trim() >= today.as_str())
+	});
+	let disabled = move || {
+		client.busy.get()
+			|| long()
+			|| !valid_date.get()
+			|| [case, scope, criterion, baseline, proposed].into_iter().any(editor::invalid)
+	};
+	let save = move || {
+		if disabled() {
+			return;
+		}
+
+		let field = |v: Signal<String>| v.get_untracked().trim().to_owned();
+		let methods = MethodCheck {
+			feedback_id: feedback_id.clone(),
+			case_name: field(case),
+			scope: field(scope),
+			baseline: field(baseline),
+			proposed: field(proposed),
+		};
+
+		draft.submit(
+			client,
+			&target.owner,
+			WorkCommand::PlanReview {
+				point: ReviewPoint {
+					id: crate::request_id(),
+					work_id: target.work_id.clone(),
+					requirements_id: target.revision.clone(),
+					result_id: target.result.clone(),
+					review_on: field(day),
+					expected: field(criterion),
+					methods: Some(Box::new(methods)),
+				},
+			},
+		);
+	};
+
+	prelude::view()
+		.gap(prelude::px(6.))
+		.child(work::heading("Compare methods on a new case"))
+		.child(work::note(
+			"Save both predictions before checking the result. You and the owner can read them.",
+		))
+		.child(work::note("Case or period"))
+		.child(work::search("Name the new case or period", case))
+		.child(work::note("Test scope"))
+		.child(work::search("Which cases are you testing?", scope))
+		.child(work::note("Current method"))
+		.child(work::response("Describe the current method and its prediction", baseline))
+		.child(work::note("Proposed method"))
+		.child(work::response("Describe the change and its prediction", proposed))
+		.child(work::note("How will you judge both methods?"))
+		.child(work::response("Use the same measure and conditions", criterion))
+		.child(work::note("Review date"))
+		.child(work::search("Review date (YYYY-MM-DD)", day))
+		.child(prelude::when(
+			move || !valid_date.get(),
+			|| work::note("Choose today or a later date (YYYY-MM-DD)."),
+		))
+		.child(prelude::when(long, || {
+			work::note("Shorten the case, scope or prediction before saving.")
+		}))
+		.child(
+			work::actions()
+				.child(work::primary("Save comparison plan", save).disabled(disabled))
+				.child(work::action("Cancel", move || {
+					draft.discard();
+
+					close()
+				})),
+		)
+}
+
+fn choice<T>(
+	name: &'static str,
+	items: &'static [(&'static str, T)],
+	value: Signal<Option<T>>,
+) -> View
+where
+	T: Copy + Eq + 'static,
+{
+	prelude::view().gap(prelude::px(4.)).child(work::heading(name)).child(work::actions().child(
+		prelude::dynamic(move || {
+			let current = value.get();
+			let label =
+				items.iter().find(|(_, v)| Some(*v) == current).map_or("Choose…", |v| v.0);
+			let menu = items
+				.iter()
+				.map(|&(label, item)| {
+					MenuButtonItem::new(label, label).checked(Some(item) == current)
+				})
+				.collect();
+
+			work::filter_menu(name, label, menu, move |id| {
+				value.set(items.iter().find(|v| v.0 == id).map(|v| v.1));
+			})
+		}),
+	))
+}
+
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::work::feedback::methods::{
+		self, FeedbackKind, MethodCheck, MethodDecision, MethodResult, ReviewPoint, WorkFeedback,
+		WorkPortfolio,
+	};
 	use decodex_protocol::work::SavedReviewPoint;
 
 	fn point(id: &str, feedback_id: Option<&str>) -> SavedReviewPoint {
@@ -411,13 +444,20 @@ mod tests {
 			..WorkPortfolio::default()
 		};
 		let selected = super::super::inspector_review;
+
 		assert!(selected(&p).is_none());
+
 		p.review_points[1].due = true;
+
 		assert_eq!(selected(&p).as_deref(), Some("today"));
+
 		p.next = Some(decodex_protocol::work::WorkNext::Decision);
+
 		assert!(selected(&p).is_none());
+
 		p.next = None;
 		p.review_points[0].due = true;
+
 		assert!(selected(&p).is_none());
 	}
 
@@ -451,11 +491,17 @@ mod tests {
 			.collect(),
 			..WorkPortfolio::default()
 		};
-		assert_eq!(previous("source", &p), Some(("Monthly subscribers", "Absolute error")));
-		assert_eq!(previous("unrelated", &p), None);
+
+		assert_eq!(
+			methods::previous("source", &p),
+			Some(("Monthly subscribers", "Absolute error"))
+		);
+		assert_eq!(methods::previous("unrelated", &p), None);
+
 		if let FeedbackKind::Methods { decision, .. } = &mut p.feedback[0].feedback {
 			*decision = MethodDecision::Retire;
 		}
-		assert_eq!(previous("source", &p), Some(("", "")));
+
+		assert_eq!(methods::previous("source", &p), Some(("", "")));
 	}
 }

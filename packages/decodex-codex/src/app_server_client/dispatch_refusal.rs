@@ -23,6 +23,7 @@ pub fn classify_dispatch_refusal(
 	if code != -32_600 {
 		return None;
 	}
+
 	if let Some(refusal) = NativeProviderRefusal::from_error(&RpcError {
 		code,
 		message: String::new(),
@@ -34,6 +35,7 @@ pub fn classify_dispatch_refusal(
 			_ => NativeDispatchRefusal::ProviderMismatch,
 		});
 	}
+
 	if data.and_then(|value| value.get("reason")).and_then(serde_json::Value::as_str)
 		== Some("serverShuttingDown")
 	{
@@ -84,11 +86,16 @@ mod tests {
 		};
 		let absent =
 			serde_json::json!({"type":"modelProviderNotConfigured","modelProvider":"original"});
+
 		assert_eq!(classify(absent.clone()), Some(NativeDispatchRefusal::ProviderMismatch));
 		assert_eq!(dispatch_refusal::classify_dispatch_refusal(-32_603, "", Some(&absent)), None);
+
 		let mut conflict = serde_json::json!({"type":"modelProviderPolicyConflict","modelProvider":"old","requiredModelProvider":"old"});
+
 		assert_eq!(classify(conflict.clone()), Some(NativeDispatchRefusal::ManagedProviderChanged));
+
 		conflict["requiredModelProvider"] = serde_json::json!("bad\nname");
+
 		assert_eq!(classify(conflict), None);
 	}
 

@@ -1,7 +1,8 @@
 //! Restore native task configuration without applying creation defaults.
 use crate::{
 	agent::{ASSISTANT_INSTRUCTIONS, AgentCoordinator, AgentError, INSTRUCTIONS, Value},
-	agent_capabilities, agent_models, agent_permissions, agent_plugins,
+	agent_capabilities::{self, ModelCatalogPages},
+	agent_models, agent_permissions, agent_plugins,
 };
 use decodex_codex::app_server_client::{AppServerClient, ClientError, NativeThreadGoalStatus};
 use decodex_core::assistant::AssistantSettings;
@@ -131,6 +132,7 @@ impl AgentCoordinator {
 
 		if let Some(item) = self.store.agent_work_item_for_thread(thread.to_owned()).await? {
 			let assistant = self.store.assistant_settings(item.id.clone()).await?;
+
 			if !self.loaded_threads.contains(thread)
 				&& let Ok(read) = self
 					.client
@@ -154,6 +156,7 @@ impl AgentCoordinator {
 				{
 					Self::apply_agent_role(&mut params, Some(settings));
 				}
+
 				self.managed_tools.configure(&mut params, assistant.is_some()).await?;
 			} else if item.parent_goal_id.is_none() {
 				params["config"]["thread_unload_delay_secs"] = serde_json::json!(0);
@@ -172,7 +175,7 @@ impl AgentCoordinator {
 		&self,
 		params: &mut Value,
 		saved: Option<&Value>,
-		catalog: Option<agent_capabilities::ModelCatalogPages>,
+		catalog: Option<ModelCatalogPages>,
 		personal: bool,
 	) {
 		let chat = saved.unwrap_or(params);
@@ -193,6 +196,7 @@ impl AgentCoordinator {
 		};
 		let mode = &result["config"]["features"]["multi_agent_v2"];
 		let unspecified = mode.is_null() || (mode.is_object() && mode.get("enabled").is_none());
+
 		if result["config"]["features"]["agent_message_board"] != true
 			|| result["config"]["agents"]["enabled"] == false
 			|| result["config"]["features"]["multi_agent"] == false
@@ -202,10 +206,12 @@ impl AgentCoordinator {
 		{
 			return;
 		}
+
 		let catalog = match catalog {
 			Some(catalog) => Some(catalog),
 			None => agent_capabilities::read_catalog(&self.client).await,
 		};
+
 		if !catalog.is_some_and(|catalog| catalog.board_models.contains(model)) {
 			return;
 		}

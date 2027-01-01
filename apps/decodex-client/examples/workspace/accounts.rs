@@ -1,33 +1,37 @@
 //! Disposable accounts. This fixture has no credentials and cannot project a login.
-use super::now;
+use std::{
+	env,
+	sync::OnceLock,
+	time::{Duration, Instant},
+};
+
 use decodex_protocol::{
 	AccountCredentialBindingDto, AccountDto, AccountLifecycleReadinessDto,
 	AccountObservationSignal, AccountObservedStateDto, AccountProfileDto, AccountProfileEmailDto,
-	AccountProfileResult, AccountProviderDto, AccountQuotaStateDto, AccountQuotaWindowDto,
-	AccountsResult, CodexAuthProjectionResult, CommandPayload as Command,
-	DeferredCodexAccountSwitchDto as Pending, DeferredCodexAccountSwitchState as SwitchState,
-	EntityId, EntityRevision, IdempotencyKey, QueryPayload as Query, QueryResultPayload as Reply,
-	ResetCardOperationResult as Operation, ResetCardOperationView, ResetCardOutcome as Outcome,
-	ResultPayload, Sha256Digest, WireText,
+	AccountProfileErrorDto, AccountProfileResult, AccountProviderDto, AccountQuotaStateDto,
+	AccountQuotaWindowDto, AccountResetCardOperationResult, AccountSelectionModeDto,
+	AccountsResult, CodexAuthProjectionResult, CommandPayload, DeferredCodexAccountSwitchDto,
+	DeferredCodexAccountSwitchState, DesktopSettingsResult, EntityId, EntityRevision,
+	IdempotencyKey, QueryPayload, QueryResultPayload, ResetCardDescriptorDto, ResetCardError,
+	ResetCardInventoryResult, ResetCardObservationDto, ResetCardOperationResult,
+	ResetCardOperationView, ResetCardOutcome, ResultPayload, Sha256Digest, WireText,
 };
-use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct Fixture {
 	rows: Vec<AccountDto>,
 	active: usize,
-	pending: Option<(Pending, Instant)>,
+	pending: Option<(DeferredCodexAccountSwitchDto, Instant)>,
 	generation: u64,
 	auto_activate: bool,
 	settings_revision: u64,
 	routing_revision: u64,
-	first_card_read: std::sync::OnceLock<Instant>,
+	first_card_read: OnceLock<Instant>,
 	resets: Vec<(ResetCardOperationView, Instant)>,
 }
-
 impl Fixture {
 	pub(super) fn sample() -> Self {
-		let observed = now();
+		let observed = crate::now();
 		let quota = |duration_minutes, used_percent| AccountQuotaWindowDto {
 			duration_minutes,
 			observed_at_unix_micros: Some(observed),
@@ -41,6 +45,7 @@ impl Fixture {
 			.enumerate()
 			.map(|(index, name)| {
 				let id = format!("00000000-0000-4000-8000-00000000000{}", index + 1);
+
 				AccountDto {
 					account_id: EntityId::new(&id).expect("example identity"),
 					alias: WireText::new(name).expect("example alias"),
@@ -63,6 +68,7 @@ impl Fixture {
 				}
 			})
 			.collect();
+
 		Self { rows, generation: 1, settings_revision: 1, routing_revision: 1, ..Self::default() }
 	}
 
@@ -75,10 +81,12 @@ impl Fixture {
 			self.pending = None;
 			self.generation += 1;
 		}
+
 		for (request, at) in &mut self.resets {
-			if request.state != Operation::Prepared || Instant::now() < *at {
+			if request.state != ResetCardOperationResult::Prepared || Instant::now() < *at {
 				continue;
 			}
+
 			let Some(row) = self.rows.iter_mut().find(|r| r.account_id == request.account_id)
 			else {
 				continue;
@@ -89,13 +97,16 @@ impl Fixture {
 						*used_percent = 0;
 					}
 				}
-				Outcome::Reset
+
+				ResetCardOutcome::Reset
 			} else {
-				Outcome::NoCredit
+				ResetCardOutcome::NoCredit
 			};
-			request.state = Operation::Completed { outcome };
+
+			request.state = ResetCardOperationResult::Completed { outcome };
 			self.generation += 1;
 		}
+
 		self.generation
 	}
 
@@ -123,74 +134,45 @@ impl Fixture {
 	fn routing(&self) -> decodex_protocol::AccountRoutingControlDto {
 		decodex_protocol::AccountRoutingControlDto {
 			revision: EntityRevision(self.routing_revision),
-			mode: decodex_protocol::AccountSelectionModeDto::Balanced,
+			mode: AccountSelectionModeDto::Balanced,
 			order: self.rows.iter().map(|r| r.account_id.clone()).collect(),
 		}
 	}
 
-	pub(super) fn query(&self, request: Query) -> Option<Reply> {
+	pub(super) fn query(&self, request: QueryPayload) -> Option<QueryResultPayload> {
 		Some(match request {
-			Query::GetDesktopSettings => Reply::DesktopSettings(
-				decodex_protocol::DesktopSettingsResult::Available(self.settings()),
+			QueryPayload::GetDesktopSettings => QueryResultPayload::DesktopSettings(
+				DesktopSettingsResult::Available(self.settings()),
 			),
-			Query::ListAccounts => Reply::Accounts(AccountsResult::Available {
+			QueryPayload::ListAccounts => QueryResultPayload::Accounts(AccountsResult::Available {
 				accounts: self.rows.clone(),
 				routing: (!self.rows.is_empty()).then(|| self.routing()),
 			}),
-			Query::GetCodexAuthProjection => Reply::CodexAuthProjection(self.projection()?),
-			Query::GetAccountProfile { account_id, .. } => {
+			QueryPayload::GetCodexAuthProjection =>
+				QueryResultPayload::CodexAuthProjection(self.projection()?),
+			QueryPayload::GetAccountProfile { account_id, .. } =>
+				QueryResultPayload::AccountProfile(self.profile(account_id)?),
+			QueryPayload::GetResetCards { account_id } => {
 				let row = self.rows.iter().find(|r| r.account_id == account_id)?;
-				let profile = Box::new(AccountProfileDto {
-					account_id,
-					account_revision: row.account_revision,
-					observed_at_unix_micros: row.five_hour_quota.observed_at_unix_micros?,
-					email: AccountProfileEmailDto::Redacted,
-					plan_type: Some(WireText::new("pro").ok()?),
-					display_name: None,
-					username: None,
-					lifetime_tokens: Some(5_400_000),
-					peak_daily_tokens: Some(126_000),
-					longest_task_seconds: Some(2240),
-					current_streak_days: Some(2),
-					longest_streak_days: Some(8),
-					daily_usage: vec![],
-				});
-				use decodex_protocol::AccountProfileErrorDto;
-				Reply::AccountProfile(if !std::env::args().any(|s| s == "--activity-errors") {
-					AccountProfileResult::Current(profile)
-				} else if row.alias.as_str() == "North Lab" {
-					AccountProfileResult::Cached {
-						profile,
-						refresh_error: AccountProfileErrorDto::ProviderUnavailable,
-					}
-				} else {
-					AccountProfileResult::Unavailable {
-						error: AccountProfileErrorDto::Unauthorized,
-						email: profile.email,
-						plan_type: profile.plan_type,
-					}
-				})
-			},
-			Query::GetResetCards { account_id } => {
-				use decodex_protocol::{
-					ResetCardDescriptorDto, ResetCardInventoryResult, ResetCardObservationDto,
-				};
-				let row = self.rows.iter().find(|r| r.account_id == account_id)?;
-				if std::env::args().any(|s| s == "--cold-cards")
+
+				if env::args().any(|s| s == "--cold-cards")
 					&& self.first_card_read.get_or_init(Instant::now).elapsed()
 						< Duration::from_secs(3)
 				{
-					return Some(Reply::ResetCards(ResetCardInventoryResult::Unavailable {
-						error: decodex_protocol::ResetCardError::ProviderUnavailable,
-					}));
+					return Some(QueryResultPayload::ResetCards(
+						ResetCardInventoryResult::Unavailable {
+							error: ResetCardError::ProviderUnavailable,
+						},
+					));
 				}
+
 				let observed = row.five_hour_quota.observed_at_unix_micros? / 1_000_000;
-				let cards = if std::env::args().any(|s| s == "--cards") {
+				let cards = if env::args().any(|s| s == "--cards") {
 					(0..4)
 						.map(|day| ResetCardObservationDto {
 							descriptor: ResetCardDescriptorDto::new(
 								observed - day,
-								Some(observed + 86400 * (day + 1)),
+								Some(observed + 86_400 * (day + 1)),
 							)
 							.expect("fixture card"),
 						})
@@ -200,7 +182,9 @@ impl Fixture {
 									&& r.descriptor == c.descriptor
 									&& matches!(
 										r.state,
-										Operation::Completed { outcome: Outcome::Reset }
+										ResetCardOperationResult::Completed {
+											outcome: ResetCardOutcome::Reset
+										}
 									)
 							})
 						})
@@ -208,7 +192,8 @@ impl Fixture {
 				} else {
 					vec![]
 				};
-				Reply::ResetCards(ResetCardInventoryResult::Available {
+
+				QueryResultPayload::ResetCards(ResetCardInventoryResult::Available {
 					account_id,
 					account_revision: row.account_revision,
 					reported_available_count: Some(cards.len() as u64),
@@ -218,59 +203,100 @@ impl Fixture {
 					seven_day_quota: row.seven_day_quota,
 				})
 			},
-			Query::GetAccountResetCardOperation { account_id } => {
-				use decodex_protocol::AccountResetCardOperationResult as Result;
-				Reply::AccountResetCardOperation(
+			QueryPayload::GetAccountResetCardOperation { account_id } =>
+				QueryResultPayload::AccountResetCardOperation(
 					self.resets
 						.iter()
 						.rev()
 						.find(|(r, _)| r.account_id == account_id)
-						.map_or(Result::NotFound, |(r, _)| Result::Found(r.clone())),
-				)
-			},
-			Query::GetResetCardOperation { idempotency_key } => Reply::ResetCardOperation(
-				self.resets
-					.iter()
-					.find(|(r, _)| r.idempotency_key == idempotency_key)
-					.map_or(Operation::NotFound, |(r, _)| r.state),
-			),
-			Query::GetDeferredCodexAccountSwitch =>
-				Reply::DeferredCodexAccountSwitch(self.pending.as_ref().map(|(p, _)| p.clone())),
-			Query::WaitForAccountObservation { .. } =>
-				Reply::AccountObservation(AccountObservationSignal::new(self.generation)),
+						.map_or(AccountResetCardOperationResult::NotFound, |(r, _)| {
+							AccountResetCardOperationResult::Found(r.clone())
+						}),
+				),
+			QueryPayload::GetResetCardOperation { idempotency_key } =>
+				QueryResultPayload::ResetCardOperation(
+					self.resets
+						.iter()
+						.find(|(r, _)| r.idempotency_key == idempotency_key)
+						.map_or(ResetCardOperationResult::NotFound, |(r, _)| r.state),
+				),
+			QueryPayload::GetDeferredCodexAccountSwitch =>
+				QueryResultPayload::DeferredCodexAccountSwitch(
+					self.pending.as_ref().map(|(p, _)| p.clone()),
+				),
+			QueryPayload::WaitForAccountObservation { .. } =>
+				QueryResultPayload::AccountObservation(AccountObservationSignal::new(
+					self.generation,
+				)),
 			_ => return None,
+		})
+	}
+
+	fn profile(&self, account_id: EntityId) -> Option<AccountProfileResult> {
+		let row = self.rows.iter().find(|r| r.account_id == account_id)?;
+		let profile = Box::new(AccountProfileDto {
+			account_id,
+			account_revision: row.account_revision,
+			observed_at_unix_micros: row.five_hour_quota.observed_at_unix_micros?,
+			email: AccountProfileEmailDto::Redacted,
+			plan_type: Some(WireText::new("pro").ok()?),
+			display_name: None,
+			username: None,
+			lifetime_tokens: Some(5_400_000),
+			peak_daily_tokens: Some(126_000),
+			longest_task_seconds: Some(2_240),
+			current_streak_days: Some(2),
+			longest_streak_days: Some(8),
+			daily_usage: vec![],
+		});
+
+		Some(if !env::args().any(|s| s == "--activity-errors") {
+			AccountProfileResult::Current(profile)
+		} else if row.alias.as_str() == "North Lab" {
+			AccountProfileResult::Cached {
+				profile,
+				refresh_error: AccountProfileErrorDto::ProviderUnavailable,
+			}
+		} else {
+			AccountProfileResult::Unavailable {
+				error: AccountProfileErrorDto::Unauthorized,
+				email: profile.email,
+				plan_type: profile.plan_type,
+			}
 		})
 	}
 
 	pub(super) fn accept(
 		&mut self,
-		command: Command,
+		command: CommandPayload,
 		key: IdempotencyKey,
 		expected: Option<EntityRevision>,
 	) -> Option<ResultPayload> {
 		self.observe();
+
 		match command {
-			Command::ConsumeResetCard { account_id, descriptor }
-				if std::env::args().any(|s| s == "--sample-resets") =>
+			CommandPayload::ConsumeResetCard { account_id, descriptor }
+				if env::args().any(|s| s == "--sample-resets") =>
 			{
-				let Reply::ResetCards(decodex_protocol::ResetCardInventoryResult::Available {
+				let QueryResultPayload::ResetCards(ResetCardInventoryResult::Available {
 					account_revision,
 					cards,
 					..
-				}) = self.query(Query::GetResetCards { account_id: account_id.clone() })?
+				}) = self.query(QueryPayload::GetResetCards { account_id: account_id.clone() })?
 				else {
 					return None;
 				};
+
 				if expected != Some(account_revision)
 					|| !cards.iter().any(|c| c.descriptor == descriptor)
-					|| self
-						.resets
-						.iter()
-						.any(|(r, _)| r.idempotency_key == key || r.state == Operation::Prepared)
-				{
+					|| self.resets.iter().any(|(r, _)| {
+						r.idempotency_key == key || r.state == ResetCardOperationResult::Prepared
+					}) {
 					return None;
 				}
-				let state = Operation::Prepared;
+
+				let state = ResetCardOperationResult::Prepared;
+
 				self.resets.push((
 					ResetCardOperationView {
 						account_id: account_id.clone(),
@@ -281,40 +307,49 @@ impl Fixture {
 					},
 					Instant::now() + Duration::from_millis(750),
 				));
+
 				return Some(ResultPayload::ResetCardOperationAccepted {
 					account_id,
 					descriptor,
 					state,
 				});
 			},
-			Command::SetAccountOrder { order }
+			CommandPayload::SetAccountOrder { order }
 				if expected == Some(EntityRevision(self.routing_revision))
 					&& order.len() == self.rows.len()
 					&& self.rows.iter().all(|a| order.contains(&a.account_id)) =>
 			{
 				let active = self.rows[self.active].account_id.clone();
+
 				self.rows.sort_by_key(|a| order.iter().position(|id| id == &a.account_id));
+
 				self.active = self.rows.iter().position(|item| item.account_id == active)?;
 				self.routing_revision += 1;
 				self.generation += 1;
+
 				return Some(ResultPayload::AccountRoutingChanged { routing: self.routing() });
 			},
-			Command::SetDesktopSettings { auto_activate_quota }
+			CommandPayload::SetDesktopSettings { auto_activate_quota }
 				if expected == Some(self.settings().revision) =>
 			{
 				self.auto_activate = auto_activate_quota;
 				self.settings_revision = self.settings().revision.0 + 1;
+
 				return Some(ResultPayload::DesktopSettingsChanged { settings: self.settings() });
 			},
-			Command::DeferCodexAccountSwitch { account_id }
+			CommandPayload::DeferCodexAccountSwitch { account_id }
 				if self.rows.iter().any(|r| r.account_id == account_id) =>
 			{
 				self.pending = Some((
-					Pending { request_id: key, account_id, state: SwitchState::Waiting },
+					DeferredCodexAccountSwitchDto {
+						request_id: key,
+						account_id,
+						state: DeferredCodexAccountSwitchState::Waiting,
+					},
 					Instant::now() + Duration::from_secs(4),
 				));
 			},
-			Command::CancelDeferredCodexAccountSwitch { account_id, request_id }
+			CommandPayload::CancelDeferredCodexAccountSwitch { account_id, request_id }
 				if self.pending.as_ref().is_some_and(|(p, _)| {
 					p.account_id == account_id && p.request_id == request_id
 				}) =>
@@ -323,7 +358,9 @@ impl Fixture {
 			},
 			_ => return None,
 		}
+
 		self.generation += 1;
+
 		Some(ResultPayload::DeferredCodexAccountSwitchChanged {
 			pending: self.pending.as_ref().map(|(p, _)| p.clone()),
 		})

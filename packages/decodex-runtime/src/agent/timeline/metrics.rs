@@ -9,6 +9,16 @@ use decodex_protocol::{
 	AgentTimelinePage, AgentTurnTimingDto, AgentTurnUsageDto, AgentUsageDetailsDto,
 };
 
+pub(crate) fn add_observation(details: &mut AgentUsageDetailsDto, usage: &ThreadTokenUsage) {
+	details.last_input.get_or_insert(usage.last.input_tokens);
+	details.cached_input.get_or_insert(usage.last.cached_input_tokens);
+	details.last_output.get_or_insert(usage.last.output_tokens);
+	details.reasoning_output.get_or_insert(usage.last.reasoning_output_tokens);
+	details.thread_total.get_or_insert(usage.total.total_tokens);
+
+	details.context_capacity = details.context_capacity.or(usage.model_context_window);
+}
+
 pub(crate) async fn enrich(
 	store: &SqliteStore,
 	work: &str,
@@ -40,88 +50,6 @@ pub(crate) async fn enrich(
 	.await
 }
 
-async fn work_labels(
-	store: &SqliteStore,
-	work: &str,
-	thread: &str,
-	contents: &mut [&mut AgentTimelineContent],
-) -> Result<(), StoreError> {
-	// A native activity has a path but no task text. Match only our own recorded
-	// name on this owner's exact thread and turn. Keep the original path and
-	// collaboration receipt intact, including when no assignment matches.
-	let mut agents = contents
-		.iter_mut()
-		.filter_map(|entry| {
-			let AgentTimelineContent::Item {
-				turn_id,
-				activity: Some(a),
-				collaboration: Some(call),
-				text,
-				..
-			} = &mut **entry
-			else {
-				return None;
-			};
-			if a.kind != "subAgentActivity" || !text.is_empty() || call.sender_thread_id != thread {
-				return None;
-			}
-			let name = a.detail.rsplit('/').next()?.strip_prefix("work_")?;
-			(name.len() == 32).then_some((turn_id.clone(), a.detail.as_str(), text))
-		})
-		.collect::<Vec<_>>();
-	if !agents.is_empty() {
-		let hints = store
-			.native_assignment_previews(
-				work.into(),
-				thread.into(),
-				agents.iter().map(|v| v.0.clone()).collect(),
-			)
-			.await?;
-		for (turn, path, text) in agents.drain(..) {
-			if let Some((_, _, instruction)) = hints
-				.iter()
-				.find(|(t, n, _)| *t == turn && path.rsplit('/').next() == Some(n.as_str()))
-				&& !decodex_core::contains_credential_material(instruction)
-			{
-				*text = instruction.lines().next().unwrap_or_default().trim().to_owned();
-			}
-		}
-	}
-	// A Work assignment uses native tool output with the same name as other wakes.
-	// Preserve its authority and recover the visible goal only from a delivery receipt.
-	let mut assignments = contents
-		.iter_mut()
-		.filter_map(|item| match &mut **item {
-			AgentTimelineContent::Item { turn_id, kind, text, truncated, .. }
-				if kind == "functionCallOutput" && text.starts_with("decodex/work_wake\n") =>
-				Some((turn_id.clone(), kind, text, truncated)),
-			_ => None,
-		})
-		.collect::<Vec<_>>();
-	if !assignments.is_empty() {
-		let delivered = store
-			.assigned_work_goals(
-				work.into(),
-				thread.into(),
-				assignments.iter().map(|v| v.0.clone()).collect(),
-			)
-			.await?;
-		for (turn, kind, text, truncated) in assignments.drain(..) {
-			let goals = delivered
-				.iter()
-				.filter(|(id, _)| id == &turn)
-				.map(|(_, s)| s.as_str())
-				.collect::<Vec<_>>();
-			if !goals.is_empty() {
-				*kind = "workAssignment".into();
-				(*text, *truncated) = super::visible_text(&goals.join("\n"));
-			}
-		}
-	}
-
-	Ok(())
-}
-
 pub(crate) async fn enrich_contents<'a>(
 	store: &SqliteStore,
 	work: &str,
@@ -129,7 +57,9 @@ pub(crate) async fn enrich_contents<'a>(
 	contents: impl Iterator<Item = &'a mut AgentTimelineContent>,
 ) -> Result<(), StoreError> {
 	let mut contents = contents.collect::<Vec<_>>();
+
 	work_labels(store, work, thread, &mut contents).await?;
+
 	let items = contents
 		.iter()
 		.filter_map(|entry| match &**entry {
@@ -188,11 +118,13 @@ pub(crate) async fn enrich_contents<'a>(
 		} = &mut **entry
 		{
 			let receipt = saved.iter().find(|saved| &saved.turn_id == turn_id);
+
 			if matches!(status.as_deref(), Some("failed" | "interrupted"))
 				&& let Some(saved) = receipt
 			{
 				*unfinished = saved_fragments(saved);
 			}
+
 			*work_links = receipt
 				.and_then(|r| serde_json::from_str(&r.work_links_json).ok())
 				.unwrap_or_default();
@@ -236,7 +168,8 @@ fn saved_fragments(saved: &AgentTurnMetrics) -> Vec<AgentLiveMessageDto> {
 	else {
 		return vec![];
 	};
-	let mut budget = 8_192usize;
+	let mut budget = 8_192_usize;
+
 	rows.into_iter()
 		.filter_map(|row| {
 			let kind = match row["kind"].as_str()? {
@@ -246,12 +179,17 @@ fn saved_fragments(saved: &AgentTurnMetrics) -> Vec<AgentLiveMessageDto> {
 			};
 			let (mut text, shortened) = super::visible_text(row["text"].as_str()?);
 			let end = text.floor_char_boundary(budget.min(text.len()));
+
 			if end == 0 {
 				return None;
 			}
+
 			let truncated = shortened || row["truncated"] == true || end < text.len();
+
 			text.truncate(end);
+
 			budget -= end;
+
 			Some(AgentLiveMessageDto {
 				turn_id: saved.turn_id.clone(),
 				item_id: super::id(&row["itemId"])?,
@@ -276,15 +214,6 @@ fn enrich_usage_details(
 	{
 		add_observation(details, &usage);
 	}
-}
-
-pub(crate) fn add_observation(details: &mut AgentUsageDetailsDto, usage: &ThreadTokenUsage) {
-	details.last_input.get_or_insert(usage.last.input_tokens);
-	details.cached_input.get_or_insert(usage.last.cached_input_tokens);
-	details.last_output.get_or_insert(usage.last.output_tokens);
-	details.reasoning_output.get_or_insert(usage.last.reasoning_output_tokens);
-	details.thread_total.get_or_insert(usage.total.total_tokens);
-	details.context_capacity = details.context_capacity.or(usage.model_context_window);
 }
 
 fn response_summary(rows: &[AgentResponseUsageSummary], turn: &str) -> Option<String> {
@@ -346,6 +275,97 @@ fn summary(saved: &AgentTurnMetrics) -> Option<String> {
 	(!parts.is_empty()).then(|| parts.join("\n"))
 }
 
+async fn work_labels(
+	store: &SqliteStore,
+	work: &str,
+	thread: &str,
+	contents: &mut [&mut AgentTimelineContent],
+) -> Result<(), StoreError> {
+	// A native activity has a path but no task text. Match only our own recorded
+	// name on this owner's exact thread and turn. Keep the original path and
+	// collaboration receipt intact, including when no assignment matches.
+	let mut agents = contents
+		.iter_mut()
+		.filter_map(|entry| {
+			let AgentTimelineContent::Item {
+				turn_id,
+				activity: Some(a),
+				collaboration: Some(call),
+				text,
+				..
+			} = &mut **entry
+			else {
+				return None;
+			};
+
+			if a.kind != "subAgentActivity" || !text.is_empty() || call.sender_thread_id != thread {
+				return None;
+			}
+
+			let name = a.detail.rsplit('/').next()?.strip_prefix("work_")?;
+
+			(name.len() == 32).then_some((turn_id.clone(), a.detail.as_str(), text))
+		})
+		.collect::<Vec<_>>();
+
+	if !agents.is_empty() {
+		let hints = store
+			.native_assignment_previews(
+				work.into(),
+				thread.into(),
+				agents.iter().map(|v| v.0.clone()).collect(),
+			)
+			.await?;
+
+		for (turn, path, text) in agents.drain(..) {
+			if let Some((_, _, instruction)) = hints
+				.iter()
+				.find(|(t, n, _)| *t == turn && path.rsplit('/').next() == Some(n.as_str()))
+				&& !decodex_core::contains_credential_material(instruction)
+			{
+				*text = instruction.lines().next().unwrap_or_default().trim().to_owned();
+			}
+		}
+	}
+
+	// A Work assignment uses native tool output with the same name as other wakes.
+	// Preserve its authority and recover the visible goal only from a delivery receipt.
+	let mut assignments = contents
+		.iter_mut()
+		.filter_map(|item| match &mut **item {
+			AgentTimelineContent::Item { turn_id, kind, text, truncated, .. }
+				if kind == "functionCallOutput" && text.starts_with("decodex/work_wake\n") =>
+				Some((turn_id.clone(), kind, text, truncated)),
+			_ => None,
+		})
+		.collect::<Vec<_>>();
+
+	if !assignments.is_empty() {
+		let delivered = store
+			.assigned_work_goals(
+				work.into(),
+				thread.into(),
+				assignments.iter().map(|v| v.0.clone()).collect(),
+			)
+			.await?;
+
+		for (turn, kind, text, truncated) in assignments.drain(..) {
+			let goals = delivered
+				.iter()
+				.filter(|(id, _)| id == &turn)
+				.map(|(_, s)| s.as_str())
+				.collect::<Vec<_>>();
+
+			if !goals.is_empty() {
+				*kind = "workAssignment".into();
+				(*text, *truncated) = super::visible_text(&goals.join("\n"));
+			}
+		}
+	}
+
+	Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 	use std::{
@@ -369,6 +389,7 @@ mod tests {
 	#[test]
 	fn structured_details_keep_response_totals_separate_and_missing_values_unknown() {
 		let mut missing = Default::default();
+
 		metrics::enrich_usage_details(&mut missing, None, Some(2));
 
 		assert_eq!(missing.responses, Some(2));
@@ -377,6 +398,7 @@ mod tests {
 		let counts = serde_json::json!({"totalTokens":63_197,"inputTokens":63_045,"cachedInputTokens":62_592,"outputTokens":152,"reasoningOutputTokens":85});
 		let value = serde_json::json!({"last":counts,"total":{"totalTokens":2_759_729,"inputTokens":2_700_000,"cachedInputTokens":2_000_000,"outputTokens":59_729,"reasoningOutputTokens":0},"modelContextWindow":380_000}).to_string();
 		let mut details = Default::default();
+
 		metrics::enrich_usage_details(&mut details, Some(&value), Some(2));
 
 		assert_eq!(details.last_input, Some(63_045));
@@ -385,7 +407,9 @@ mod tests {
 		assert_eq!(details.reasoning_output, Some(85));
 		assert_eq!(details.thread_total, Some(2_759_729));
 		assert_eq!(details.context_capacity, Some(380_000));
+
 		metrics::enrich_usage_details(&mut missing, Some("{}"), None);
+
 		assert_eq!(missing.last_output, None);
 	}
 

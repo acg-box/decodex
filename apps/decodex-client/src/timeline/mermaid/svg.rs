@@ -4,28 +4,9 @@ use std::{collections::HashMap, ops::Range};
 
 use roxmltree::Document;
 
-// SVG color-mix(in srgb, ...) interpolates the encoded channels.
-fn blend(background: u32, foreground: u32, weight: f32) -> u32 {
-	let mut rgb = 0;
-	for offset in [0, 8, 16] {
-		let left = ((background >> offset) & 255) as f32;
-		let right = ((foreground >> offset) & 255) as f32;
-		rgb |= ((left + (right - left) * weight) as u32) << offset;
-	}
-	rgb
-}
+use crate::timeline::mermaid::Palette;
 
-fn hex(value: &str) -> Result<u32, String> {
-	let digits = value.trim().strip_prefix('#').ok_or("Invalid SVG hex color")?;
-	let color = u32::from_str_radix(digits, 16).map_err(|e| e.to_string())?;
-	match digits.len() {
-		3 => Ok(((color & 0xf00) << 8 | (color & 0x0f0) << 4 | color & 0xf) * 17),
-		6 => Ok(color),
-		_ => Err("Invalid SVG hex color".into()),
-	}
-}
-
-pub(super) fn desktop(svg: &str, theme: super::Palette) -> Result<String, String> {
+pub(super) fn desktop(svg: &str, theme: Palette) -> Result<String, String> {
 	let [canvas, ink, muted, blue] = theme.colors;
 	let [green, amber, error] =
 		if theme.dark { [0xa0baa9, 0xd4b58a, 0xe19fa4] } else { [0x3c6b51, 0x875720, 0xae3843] };
@@ -128,6 +109,31 @@ pub(super) fn desktop(svg: &str, theme: super::Palette) -> Result<String, String
 	output.push_str(&svg[cursor..]);
 
 	Ok(output)
+}
+
+// SVG color-mix(in srgb, ...) interpolates the encoded channels.
+fn blend(background: u32, foreground: u32, weight: f32) -> u32 {
+	let mut rgb = 0;
+
+	for offset in [0, 8, 16] {
+		let left = ((background >> offset) & 255) as f32;
+		let right = ((foreground >> offset) & 255) as f32;
+
+		rgb |= ((left + (right - left) * weight) as u32) << offset;
+	}
+
+	rgb
+}
+
+fn hex(value: &str) -> Result<u32, String> {
+	let digits = value.trim().strip_prefix('#').ok_or("Invalid SVG hex color")?;
+	let color = u32::from_str_radix(digits, 16).map_err(|e| e.to_string())?;
+
+	match digits.len() {
+		3 => Ok(((color & 0xf00) << 8 | (color & 0x0f0) << 4 | color & 0xf) * 17),
+		6 => Ok(color),
+		_ => Err("Invalid SVG hex color".into()),
+	}
 }
 
 // usvg supports SVG 1.1 geometry attributes, but ignores CSS rx/ry emitted by Ondine.

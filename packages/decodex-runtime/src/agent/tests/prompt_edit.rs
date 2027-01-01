@@ -1,5 +1,5 @@
 use std::{
-	iter,
+	iter, slice,
 	sync::{Arc, Mutex},
 };
 
@@ -566,7 +566,7 @@ async fn canonical_input_queue_preserves_parts_and_settings_without_sending_the_
 
 	let item = agent.store.get_agent_work_item("agent".into()).await.unwrap();
 	let (params, _) = agent
-		.dispatch_input(&item, "BOUNDED PREVIEW ONLY", std::slice::from_ref(&queued), false)
+		.dispatch_input(&item, "BOUNDED PREVIEW ONLY", slice::from_ref(&queued), false)
 		.await
 		.unwrap();
 
@@ -579,10 +579,7 @@ async fn canonical_input_queue_preserves_parts_and_settings_without_sending_the_
 	crossed.codex_thread_id = Some("replacement-thread".into());
 
 	assert!(
-		agent
-			.dispatch_input(&crossed, "preview", std::slice::from_ref(&queued), false)
-			.await
-			.is_err()
+		agent.dispatch_input(&crossed, "preview", slice::from_ref(&queued), false).await.is_err()
 	);
 
 	let mut foreign = event;
@@ -677,6 +674,7 @@ async fn prompt_fork_preserves_source_and_recovers_acknowledged_identity_without
 			if let Some(draft) = draft {
 				assert_eq!(draft.attempt.content, content);
 			}
+
 			if boundary != AgentForkBoundary::BeforeInput {
 				let branch = agent.store.get_agent_work_item("branch-work".into()).await.unwrap();
 
@@ -700,47 +698,54 @@ async fn prompt_fork_preserves_source_and_recovers_acknowledged_identity_without
 				assert!(updates.is_empty());
 			}
 		} else {
-			let store = agent.store.clone();
-			let config = agent.config.clone();
-
-			drop(agent);
-
-			let (fresh, mut recovery_reads, recovery_server) = transport(
-				if boundary == AgentForkBoundary::AttachedAfterTurn {
-					"fork-recovery-after"
-				} else {
-					"fork-recovery"
-				},
-				native.clone(),
-			);
-			let mut recovered = AgentCoordinator::new(store, fresh, config).unwrap();
-			let recovered = recovered.recover_prompt_fork("agent", &token).await.unwrap().unwrap();
-
-			assert_eq!(
-				recovered.state,
-				if mode == "fork-lost-reply" { "reserved" } else { "forked" }
-			);
-			assert!(iter::from_fn(|| recovery_reads.try_recv().ok()).all(|r| {
-				if r["method"] == "thread/list" {
-					boundary == AgentForkBoundary::AttachedAfterTurn
-						&& r["params"]["attachedToThreadId"] == "opaque thread/1"
-				} else {
-					matches!(
-						r["method"].as_str(),
-						Some("thread/read" | "thread/turns/list" | "thread/items/list")
-					)
-				}
-			}));
-
-			recovery_server.abort();
-
-			let _ = recovery_server.await;
+			check_fork_recovery(agent, mode, boundary, &native, &token).await;
 		}
 
 		server.abort();
 
 		let _ = server.await;
 	}
+}
+
+async fn check_fork_recovery(
+	agent: AgentCoordinator,
+	mode: &str,
+	boundary: AgentForkBoundary,
+	native: &NativeHistory,
+	token: &str,
+) {
+	let store = agent.store.clone();
+	let config = agent.config.clone();
+
+	drop(agent);
+
+	let (fresh, mut recovery_reads, recovery_server) = transport(
+		if boundary == AgentForkBoundary::AttachedAfterTurn {
+			"fork-recovery-after"
+		} else {
+			"fork-recovery"
+		},
+		native.clone(),
+	);
+	let mut recovered = AgentCoordinator::new(store, fresh, config).unwrap();
+	let recovered = recovered.recover_prompt_fork("agent", token).await.unwrap().unwrap();
+
+	assert_eq!(recovered.state, if mode == "fork-lost-reply" { "reserved" } else { "forked" });
+	assert!(iter::from_fn(|| recovery_reads.try_recv().ok()).all(|r| {
+		if r["method"] == "thread/list" {
+			boundary == AgentForkBoundary::AttachedAfterTurn
+				&& r["params"]["attachedToThreadId"] == "opaque thread/1"
+		} else {
+			matches!(
+				r["method"].as_str(),
+				Some("thread/read" | "thread/turns/list" | "thread/items/list")
+			)
+		}
+	}));
+
+	recovery_server.abort();
+
+	let _ = recovery_server.await;
 }
 
 #[tokio::test]

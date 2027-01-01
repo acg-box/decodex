@@ -376,6 +376,7 @@ impl Cache {
 				if edge.kind.pattern().is_none() {
 					// Assigned and spawned children can share one ownership rail.
 					let kind = if edge.kind.hierarchy() { Kind::Assigned } else { edge.kind };
+
 					ink.entry(kind).or_default().retain(path);
 				}
 			}
@@ -449,17 +450,22 @@ impl<'a> Grid<'a> {
 		// axes once instead of scanning every card for every step of A*.
 		let spans = |ticks: &[f32], axis: usize| {
 			let mut bands = vec![Vec::new(); ticks.len()];
+
 			for card in cards {
 				let start = ticks.partition_point(|&v| v < card.bounds[axis]);
+
 				for (band, &v) in bands[start..].iter_mut().zip(&ticks[start..]) {
 					if v > card.bounds[axis + 2] {
 						break;
 					}
+
 					band.push(card);
 				}
 			}
+
 			bands
 		};
+
 		Self { rows: spans(&y, 1), columns: spans(&x, 0), x, y }
 	}
 
@@ -471,6 +477,7 @@ impl<'a> Grid<'a> {
 			&self.columns[cell % self.x.len()]
 		};
 		let (a, b) = (self.point(state), self.point(next));
+
 		cards.iter().any(|card| card.crosses(a, b))
 	}
 
@@ -537,7 +544,6 @@ impl<'a> Grid<'a> {
 
 			for (next, axis) in self.neighbors(state) {
 				let b = self.point(next);
-
 				let next_cost =
 					cost + distance(a, b) + if axis == state % 2 { 0. } else { TURN_COST };
 
@@ -866,8 +872,11 @@ fn rounded_path(points: Vec<Point>, rounding: f32) -> Route {
 
 #[cfg(test)]
 mod tests {
-	use crate::work::relations::routing::{
-		self, CLEARANCE, Cache, Card, Curve, Edge, Ink, Kind, Node, Rc, Route,
+	use std::slice;
+
+	use crate::work::relations::{
+		Camera, Graph, Inspection, Layout, Presentation, links,
+		routing::{self, CLEARANCE, Cache, Card, Curve, Edge, Ink, Kind, Node, Rc, Route},
 	};
 
 	#[test]
@@ -876,9 +885,11 @@ mod tests {
 			[[-14., -3., 7., 15.], [3., 1., 12., 11.], [7., 11., 14., 12.], [7.0005, 4., 8., 9.]]
 				.map(|bounds| Card { key: String::new(), bounds, port_y: 0. });
 		let grid = routing::Grid::new(&cards, (-20., 8.), (25., 19.));
+
 		for state in 0..grid.x.len() * grid.y.len() * 2 {
 			for (next, _) in grid.neighbors(state) {
 				let (a, b) = (grid.point(state), grid.point(next));
+
 				assert_eq!(
 					grid.blocked(state, next),
 					cards.iter().any(|card| card.crosses(a, b)),
@@ -1065,9 +1076,6 @@ mod tests {
 
 	#[test]
 	fn the_nearest_painted_line_wins_when_zoomed_out_hit_areas_overlap() {
-		use crate::work::relations::{
-			Camera, Graph, Inspection, Layout, Presentation, links::nearest,
-		};
 		let camera = Camera { zoom: 0.16, pan: (10., 50.) };
 		let edges = vec![edge("A1", "A3"), edge("A1", "A4")];
 		let paths = edges
@@ -1075,6 +1083,7 @@ mod tests {
 			.zip([0., 20.])
 			.map(|(e, y)| {
 				let line = Curve::line((0., y), (500., y));
+
 				(e.id.clone(), Rc::new(Route::from_curves(vec![line])))
 			})
 			.collect();
@@ -1086,27 +1095,28 @@ mod tests {
 			scopes: vec![],
 		};
 		let mut lines = graph.links(None, "", &Inspection::Overview, Presentation::Links, true);
+
 		for _ in 0..2 {
-			assert_eq!(nearest(&lines, camera, 50., 50.1).unwrap().to, "A3");
-			assert_eq!(nearest(&lines, camera, 50., 53.).unwrap().to, "A4");
-			assert!(nearest(&lines, camera, 50., 59.).is_none());
+			assert_eq!(links::nearest(&lines, camera, 50., 50.1).unwrap().to, "A3");
+			assert_eq!(links::nearest(&lines, camera, 50., 53.).unwrap().to, "A4");
+			assert!(links::nearest(&lines, camera, 50., 59.).is_none());
+
 			lines.reverse();
 		}
 	}
 
 	#[test]
 	fn one_route_exposes_both_directions_and_its_entire_click_target() {
-		use crate::work::relations::{
-			Camera, Graph, Inspection, Layout, Presentation, links::nearest,
-		};
 		let camera = Camera { zoom: 0.85, pan: (32., 16.) };
 		let nodes = vec![node("parent", 0., 0.), node("child", 640., 0.)];
 		let start = edge("parent", "child");
 		let mut reply = edge("child", "parent");
+
 		reply.kind = Kind::Returned;
 		reply.label = "Result available".into();
 		reply.detail = "A short note.".into();
-		let paths = Cache::default().paths(&nodes, std::slice::from_ref(&start), &[]);
+
+		let paths = Cache::default().paths(&nodes, slice::from_ref(&start), &[]);
 		let graph = Graph {
 			layout: Layout::new(camera.zoom),
 			nodes,
@@ -1116,17 +1126,30 @@ mod tests {
 		};
 		let viewport = Some((camera, (920., 540.)));
 		let overview = Inspection::Overview;
+
 		assert!(graph.links(viewport, "", &overview, Presentation::Together, true).is_empty());
+
 		let lines = graph.links(viewport, "", &overview, Presentation::Links, true);
+
 		assert_eq!(lines.len(), 1);
+
 		let line = &lines[0];
+
 		assert!(line.label.is_none());
+
 		let target = line.target(camera);
+
 		assert!(
-			nearest(&lines, camera, target.x + target.width / 2., target.y + target.height / 2.)
-				.is_some()
+			links::nearest(
+				&lines,
+				camera,
+				target.x + target.width / 2.,
+				target.y + target.height / 2.
+			)
+			.is_some()
 		);
 		assert_eq!(graph.describe(line.base), "Relationship records for parent and child (2)");
+
 		let (a, b) = line
 			.route
 			.samples
@@ -1135,46 +1158,63 @@ mod tests {
 			.unwrap();
 		let x = (a.0 + b.0) * camera.zoom / 2. + camera.pan.0;
 		let y = (a.1 + b.1) * camera.zoom / 2. + camera.pan.1;
-		assert!(nearest(&lines, camera, x, y).is_some());
-		assert!(nearest(&lines, camera, x, y + 14.).is_none());
+
+		assert!(links::nearest(&lines, camera, x, y).is_some());
+		assert!(links::nearest(&lines, camera, x, y + 14.).is_none());
+
 		let picked = graph.inspect(line.base);
+
 		assert_eq!(picked.key(), line.base.to);
 		assert_eq!(picked.actor_key(), None, "a selected link must keep both painted names");
+
 		let actor =
 			Inspection::Actor { work: "parent".into(), key: line.base.to.clone(), native: None };
+
 		assert_eq!(actor.actor_key(), Some(actor.key()));
+
 		let Inspection::Connection { records, .. } = &picked else {
 			panic!("expected a selected connection")
 		};
+
 		assert_eq!(records.len(), 2);
 		assert_eq!(records[0].direction, "parent → child");
 		assert_eq!(records[1].direction, "child → parent");
 		assert_eq!(records[1].detail, "A short note.");
+
 		let visible = graph.links(viewport, "child", &picked, Presentation::Links, true);
 		let (label, rect) = visible[0].label.as_ref().unwrap();
+
 		assert_eq!(label.text, "2");
 		assert_eq!(rect.width, label.width);
 		assert_eq!(rect.height, super::super::ConnectionLabel::height());
+
 		// A side panel covers half of the old label. Its whole hit area
 		// must move along the route with the visible title.
 		let right = rect.x + rect.width / 2.;
 		let narrow =
 			graph.links(Some((camera, (right, 540.))), "child", &picked, Presentation::Links, true);
 		let (_, moved) = narrow[0].label.as_ref().unwrap();
+
 		assert!(moved.x + moved.width <= right - 4.);
-		assert!(nearest(&narrow, camera, moved.x + 1., moved.y + 1.).is_some());
+		assert!(links::nearest(&narrow, camera, moved.x + 1., moved.y + 1.).is_some());
+
 		let tiny =
 			graph.links(Some((camera, (20., 540.))), "child", &picked, Presentation::Links, true);
+
 		assert!(tiny[0].label.is_none());
+
 		let distant = Camera { zoom: 0.34, ..camera };
 		let zoomed =
 			graph.links(Some((distant, (920., 540.))), "child", &picked, Presentation::Links, true);
 		let target = zoomed[0].target(distant);
+
 		assert_eq!((target.width, target.height), (rect.width, rect.height));
-		assert!(nearest(&zoomed, distant, target.x + 1., target.y + 1.).is_some());
+		assert!(links::nearest(&zoomed, distant, target.x + 1., target.y + 1.).is_some());
+
 		let together = graph.links(viewport, "child", &picked, Presentation::Together, true);
+
 		assert!(together[0].label.is_none());
-		assert!(nearest(&visible, camera, rect.x + 1., rect.y + 1.).is_some());
+		assert!(links::nearest(&visible, camera, rect.x + 1., rect.y + 1.).is_some());
 	}
 
 	#[test]

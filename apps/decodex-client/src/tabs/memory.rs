@@ -1,13 +1,17 @@
 //! Only the user can request a read of the selected conversation's native memory.
+use std::time::Duration;
+
+use nsh_core::prelude::{
+	self, ClipboardWrite, Element as _, ParentElement as _, Styled as _, View,
+};
+
+use crate::{
+	settings,
+	tabs::options::{self, Panel, Source},
+};
 use decodex_protocol::{
 	AgentClient, AgentMemoryResult, EntityId, MAX_MEMORY_BYTES, MEMORY_PAGE_BYTES, WireText,
 };
-use nsh_core::prelude::{
-	ClipboardWrite, Element, ParentElement, Styled, View, px, rgb, set_clipboard_text, signal,
-	spawn, text,
-};
-
-use super::{Panel, Source, group, ink, note, row};
 
 #[derive(Default)]
 struct Summary {
@@ -15,7 +19,6 @@ struct Summary {
 	digest: Option<WireText>,
 	total: Option<usize>,
 }
-
 impl Summary {
 	// The transport checks the exact work, thread and offset on every reply.
 	// A changed source or incomplete page must never appear as a usable summary.
@@ -25,6 +28,7 @@ impl Summary {
 			return Err("Memory is unavailable. Open the conversation and refresh.");
 		};
 		let end = self.text.len() + text.len();
+
 		if offset != self.text.len()
 			|| text.is_empty()
 			|| text.len() > MEMORY_PAGE_BYTES
@@ -36,14 +40,74 @@ impl Summary {
 		{
 			return Err("Memory changed or the summary is incomplete. Refresh to try again.");
 		}
+
 		self.digest = Some(
 			WireText::new(digest)
 				.map_err(|_| "Could not verify the summary. Refresh to try again.")?,
 		);
 		self.total = Some(total_bytes);
+
 		self.text.push_str(&text);
+
 		Ok(next_offset.is_none())
 	}
+}
+
+pub(super) fn panel(
+	panel: Panel,
+	source: &Source,
+	result: &Result<Option<String>, &'static str>,
+) -> View {
+	let value = match result {
+		Err(message) => return options::group().child(options::note(*message).selectable(true)),
+		Ok(None) =>
+			return options::group()
+				.child(options::note("No summary is available for this conversation.")),
+		Ok(Some(value)) => value,
+	};
+	let content = value.clone();
+	let source = source.clone();
+	let feedback = prelude::signal("");
+
+	options::group()
+		.child(
+			options::row("Copy summary", move || {
+				if panel.source.get().as_ref() != Some(&source) {
+					return;
+				}
+
+				let content = content.clone();
+
+				prelude::spawn(async move {
+					match prelude::set_clipboard_text(content).await {
+						ClipboardWrite::Written => {
+							feedback.set("Copied");
+
+							prelude::set_timeout(Duration::from_millis(1_200), move || {
+								feedback.set("")
+							});
+						},
+						ClipboardWrite::Failed =>
+							feedback.set("Copy failed. Select the text to copy it."),
+						ClipboardWrite::Requested => {},
+					}
+				});
+			})
+			.child(
+				prelude::text(move || feedback.get())
+					.text_size(prelude::px(11.))
+					.text_color(|| prelude::rgb(settings::ink())),
+			),
+		)
+		.child(
+			prelude::text(value.clone())
+				.text_size(prelude::px(12.))
+				.line_height(prelude::px(18.))
+				.text_color(|| prelude::rgb(settings::ink()))
+				.px(prelude::px(6.))
+				.py(prelude::px(3.))
+				.selectable(true),
+		)
 }
 
 pub(super) async fn read(
@@ -54,6 +118,7 @@ pub(super) async fn read(
 	let thread = WireText::new(thread.as_str())
 		.map_err(|_| "Reopen this conversation to read its memory.")?;
 	let mut summary = Summary::default();
+
 	loop {
 		let result = client
 			.memory_summary(
@@ -64,6 +129,7 @@ pub(super) async fn read(
 			)
 			.await
 			.map_err(|_| "Could not read memory. Refresh to try again.")?;
+
 		if summary.text.is_empty() && matches!(result, AgentMemoryResult::Empty { .. }) {
 			return Ok(None);
 		}
@@ -73,57 +139,11 @@ pub(super) async fn read(
 	}
 }
 
-pub(super) fn panel(
-	panel: Panel,
-	source: &Source,
-	result: &Result<Option<String>, &'static str>,
-) -> View {
-	let value = match result {
-		Err(message) => return group().child(note(*message).selectable(true)),
-		Ok(None) => return group().child(note("No summary is available for this conversation.")),
-		Ok(Some(value)) => value,
-	};
-	let content = value.clone();
-	let source = source.clone();
-	let feedback = signal("");
-	group()
-		.child(
-			row("Copy summary", move || {
-				if panel.source.get().as_ref() != Some(&source) {
-					return;
-				}
-				let content = content.clone();
-				spawn(async move {
-					match set_clipboard_text(content).await {
-						ClipboardWrite::Written => {
-							feedback.set("Copied");
-							nsh_core::prelude::set_timeout(
-								std::time::Duration::from_millis(1200),
-								move || feedback.set(""),
-							);
-						},
-						ClipboardWrite::Failed =>
-							feedback.set("Copy failed. Select the text to copy it."),
-						ClipboardWrite::Requested => {},
-					}
-				});
-			})
-			.child(text(move || feedback.get()).text_size(px(11.)).text_color(|| rgb(ink()))),
-		)
-		.child(
-			text(value.clone())
-				.text_size(px(12.))
-				.line_height(px(18.))
-				.text_color(|| rgb(ink()))
-				.px(px(6.))
-				.py(px(3.))
-				.selectable(true),
-		)
-}
-
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::tabs::options::memory::{
+		AgentMemoryResult, EntityId, MAX_MEMORY_BYTES, Summary, WireText,
+	};
 
 	fn page(
 		digest: &str,
@@ -146,6 +166,7 @@ mod tests {
 	#[test]
 	fn memory_keeps_whitespace_and_uses_utf8_byte_offsets() {
 		let mut summary = Summary::default();
+
 		assert!(!summary.append(page("a", 0, "一\n", 9, Some(4))).unwrap());
 		assert!(summary.append(page("a", 4, " 二 ", 9, None)).unwrap());
 		assert_eq!(summary.text, "一\n 二 ");
@@ -164,6 +185,7 @@ mod tests {
 			AgentMemoryResult::Unavailable,
 		] {
 			let mut summary = Summary::default();
+
 			assert!(!summary.append(self::page("a", 0, "一\n", 7, Some(4))).unwrap());
 			assert!(summary.append(page).is_err());
 			assert_eq!(summary.text, "一\n");

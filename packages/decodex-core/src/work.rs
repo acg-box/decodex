@@ -1,25 +1,29 @@
 //! Project Work and Collaboration contracts. Native execution has a separate lifecycle.
 mod feedback;
-pub use feedback::{
-	Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, RetainedMethod,
-	ReviewPoint, SavedReviewPoint, WorkFeedback, WorkTurnLink,
-};
 mod inputs;
 mod map;
-pub use map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope};
 mod overview;
 mod plan;
-pub use inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink};
-pub use plan::{
-	PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep, PlanSummary, WorkPlan,
-};
 mod review;
-pub use review::{DecisionReply, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse};
 
-pub use overview::{
-	WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkNoticeKind, WorkPage,
-	WorkQuery, WorkStatus,
+pub use self::{
+	feedback::{
+		Comparison, FeedbackKind, MethodCheck, MethodDecision, MethodResult, RetainedMethod,
+		ReviewPoint, SavedReviewPoint, WorkFeedback, WorkTurnLink,
+	},
+	inputs::{InputEvidence, InputState, WorkInputCheck, WorkInputGate, WorkLink},
+	map::{WORK_MAP_LINK_LIMIT, WorkDependency, WorkMap, WorkMapQuery, WorkScope},
+	overview::{
+		WORK_PAGE_SIZE, WorkCard, WorkFilter, WorkNext, WorkNotice, WorkNoticeKind, WorkPage,
+		WorkQuery, WorkStatus,
+	},
+	plan::{
+		PlanAssignment, PlanChoice, PlanLabel, PlanProposal, PlanStart, PlanStep, PlanSummary,
+		WorkPlan,
+	},
+	review::{DecisionReply, WorkAcceptance, WorkDecision, WorkOverviewGrant, WorkReuse},
 };
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -45,82 +49,6 @@ pub struct Agent {
 	pub scheduled_wakes: Vec<AgentWake>,
 }
 
-/// Choose a permanent home for a native conversation at adoption.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ThreadRegistration {
-	/// Adopt under this existing Agent.
-	Assign {
-		/// Stable local ID of the Agent that will manage the conversation.
-		agent_id: String,
-	},
-	/// Adopt as an independent Agent in Chats.
-	Promote {},
-}
-
-/// Conversation operations available to an Agent through work_manage.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AgentThreadCommand {
-	/// Queue an Agent-authored instruction for its managed conversation.
-	MessageThread {
-		/// Native conversation ID.
-		thread_id: String,
-		/// Required for a personal Assistant follow-up on an independent chat.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		expected_revision: Option<String>,
-		/// An exact, relevant excerpt of the current user's decision. Not an approval.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		decision_quote: Option<String>,
-		/// Criteria for an outcome the user asked the Assistant to check and correct.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		criteria: Option<String>,
-		/// Instruction from the managing Agent.
-		text: String,
-		/// Current owned Work and requirements served by this instruction.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		work: Option<ThreadInstructionWork>,
-	},
-	/// Update an outstanding check on the user's direct instruction. Changing a
-	/// check cannot interrupt an active native turn or authorize new work.
-	AmendReview {
-		/// Exact chat binding at the time of the change.
-		thread_id: String,
-		/// Latest instruction shown on that chat.
-		instruction_id: i64,
-		/// An exact excerpt of the user's revised choice, if any.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		decision_quote: Option<String>,
-		/// Replace only the acceptance tests. Keep the remaining correction budget.
-		#[serde(default, skip_serializing_if = "Option::is_none")]
-		criteria: Option<String>,
-		/// Explicit cancellation is required to withdraw a check.
-		#[serde(default)]
-		cancel: bool,
-	},
-	/// Assess one public answer delivered to this Assistant turn.
-	ReviewReply {
-		/// The delivered receipt fixes the target, source, criteria and repair limit.
-		receipt_id: i64,
-		/// A repair requests a corrected answer in the original conversation.
-		verdict: ReplyVerdict,
-		/// Evidence for the verdict. For repair, send only this gap to the author.
-		reason: String,
-	},
-}
-
-/// An assessment of the returned answer grants no permission for an external action.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReplyVerdict {
-	/// The returned answer satisfies the request.
-	Accept,
-	/// Ask the same conversation for a bounded correction.
-	Repair,
-	/// The outcome requires a decision, new evidence or a change of scope.
-	Blocked,
-}
-
 /// The exact Work revision an Agent assigned to its managed conversation.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -129,21 +57,6 @@ pub struct ThreadInstructionWork {
 	pub work_id: String,
 	/// Requirements revision at the time of assignment.
 	pub requirements_id: String,
-}
-
-/// Business state of an outcome, independent of a native turn.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkState {
-	/// The outcome still needs work or assessment.
-	#[default]
-	Open,
-	/// A named condition or explicit hold prevents continuation.
-	Blocked,
-	/// The owner assessed the current requirements and evidence.
-	Completed,
-	/// The authorized scope ended without completion.
-	Cancelled,
 }
 
 /// One authoritative, immutable requirements revision.
@@ -159,7 +72,6 @@ pub struct WorkRequirements {
 	/// Exact decision or authorized input reference; never a synthesized user message.
 	pub source: String,
 }
-
 impl WorkRequirements {
 	/// A reference to a local comparison is never an authorization event.
 	pub fn method_decision(&self) -> Option<&str> {
@@ -209,28 +121,6 @@ pub struct Material {
 	pub sha256: Option<String>,
 }
 
-/// Exact evidence identity; the service verifies source inclusion before saving it.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum ResultSource {
-	/// Exact public native output, including a genuine native Subagent output.
-	NativeItem {
-		/// Native conversation that produced the item.
-		thread_id: String,
-		/// Exact producing turn.
-		turn_id: String,
-		/// Exact public item.
-		item_id: String,
-	},
-	/// An exact version of a file within the authorized Project directory.
-	Artifact {
-		/// Canonical local file path.
-		path: String,
-		/// SHA-256 of its actual bytes.
-		sha256: String,
-	},
-}
-
 /// A contribution returned against a specific instruction and requirements revision.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -270,20 +160,6 @@ pub struct WorkAssessment {
 	pub summary: String,
 	/// Explicit retained qualification limits.
 	pub limits: String,
-}
-
-/// Independent Agent contribution state. Delivery is recorded separately.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CollaborationState {
-	/// Saved or queued; native admission does not imply acceptance.
-	Pending,
-	/// The named recipient explicitly accepted the current instruction.
-	Accepted,
-	/// Exact Results await the requesting owner's assessment.
-	Returned,
-	/// The owner assessed or cancelled the contribution, or the recipient declined.
-	Closed,
 }
 
 /// One immutable contribution instruction; a repair appends another one.
@@ -389,25 +265,6 @@ pub struct NativeWorkDelivery {
 	pub assignment_proof: NativeAssignmentProof,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-/// Retained evidence used to associate a native assignment with a Work.
-pub enum NativeAssignmentProof {
-	/// The exact prepared prompt was visible in native input.
-	#[default]
-	Plaintext,
-	/// The exact native task name matched; the provider encrypted the prompt.
-	NativeTaskName,
-}
-impl NativeAssignmentProof {
-	/// Stable storage spelling for the observed proof.
-	pub fn as_str(self) -> &'static str {
-		match self {
-			Self::Plaintext => "plaintext",
-			Self::NativeTaskName => "native_task_name",
-		}
-	}
-}
 /// A single immutable attempt summary in the local user's task inspector.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct FileDraft {
@@ -502,6 +359,153 @@ pub struct WorkPortfolio {
 	pub materials: Vec<Material>,
 	/// At least one collection has more retained entries.
 	pub has_more: bool,
+}
+
+/// Choose a permanent home for a native conversation at adoption.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ThreadRegistration {
+	/// Adopt under this existing Agent.
+	Assign {
+		/// Stable local ID of the Agent that will manage the conversation.
+		agent_id: String,
+	},
+	/// Adopt as an independent Agent in Chats.
+	Promote {},
+}
+
+/// Conversation operations available to an Agent through work_manage.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentThreadCommand {
+	/// Queue an Agent-authored instruction for its managed conversation.
+	MessageThread {
+		/// Native conversation ID.
+		thread_id: String,
+		/// Required for a personal Assistant follow-up on an independent chat.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		expected_revision: Option<String>,
+		/// An exact, relevant excerpt of the current user's decision. Not an approval.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		decision_quote: Option<String>,
+		/// Criteria for an outcome the user asked the Assistant to check and correct.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		criteria: Option<String>,
+		/// Instruction from the managing Agent.
+		text: String,
+		/// Current owned Work and requirements served by this instruction.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		work: Option<ThreadInstructionWork>,
+	},
+	/// Update an outstanding check on the user's direct instruction. Changing a
+	/// check cannot interrupt an active native turn or authorize new work.
+	AmendReview {
+		/// Exact chat binding at the time of the change.
+		thread_id: String,
+		/// Latest instruction shown on that chat.
+		instruction_id: i64,
+		/// An exact excerpt of the user's revised choice, if any.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		decision_quote: Option<String>,
+		/// Replace only the acceptance tests. Keep the remaining correction budget.
+		#[serde(default, skip_serializing_if = "Option::is_none")]
+		criteria: Option<String>,
+		/// Explicit cancellation is required to withdraw a check.
+		#[serde(default)]
+		cancel: bool,
+	},
+	/// Assess one public answer delivered to this Assistant turn.
+	ReviewReply {
+		/// The delivered receipt fixes the target, source, criteria and repair limit.
+		receipt_id: i64,
+		/// A repair requests a corrected answer in the original conversation.
+		verdict: ReplyVerdict,
+		/// Evidence for the verdict. For repair, send only this gap to the author.
+		reason: String,
+	},
+}
+
+/// An assessment of the returned answer grants no permission for an external action.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplyVerdict {
+	/// The returned answer satisfies the request.
+	Accept,
+	/// Ask the same conversation for a bounded correction.
+	Repair,
+	/// The outcome requires a decision, new evidence or a change of scope.
+	Blocked,
+}
+
+/// Business state of an outcome, independent of a native turn.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkState {
+	/// The outcome still needs work or assessment.
+	#[default]
+	Open,
+	/// A named condition or explicit hold prevents continuation.
+	Blocked,
+	/// The owner assessed the current requirements and evidence.
+	Completed,
+	/// The authorized scope ended without completion.
+	Cancelled,
+}
+
+/// Exact evidence identity; the service verifies source inclusion before saving it.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ResultSource {
+	/// Exact public native output, including a genuine native Subagent output.
+	NativeItem {
+		/// Native conversation that produced the item.
+		thread_id: String,
+		/// Exact producing turn.
+		turn_id: String,
+		/// Exact public item.
+		item_id: String,
+	},
+	/// An exact version of a file within the authorized Project directory.
+	Artifact {
+		/// Canonical local file path.
+		path: String,
+		/// SHA-256 of its actual bytes.
+		sha256: String,
+	},
+}
+
+/// Independent Agent contribution state. Delivery is recorded separately.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CollaborationState {
+	/// Saved or queued; native admission does not imply acceptance.
+	Pending,
+	/// The named recipient explicitly accepted the current instruction.
+	Accepted,
+	/// Exact Results await the requesting owner's assessment.
+	Returned,
+	/// The owner assessed or cancelled the contribution, or the recipient declined.
+	Closed,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+/// Retained evidence used to associate a native assignment with a Work.
+pub enum NativeAssignmentProof {
+	/// The exact prepared prompt was visible in native input.
+	#[default]
+	Plaintext,
+	/// The exact native task name matched; the provider encrypted the prompt.
+	NativeTaskName,
+}
+impl NativeAssignmentProof {
+	/// Stable storage spelling for the observed proof.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Plaintext => "plaintext",
+			Self::NativeTaskName => "native_task_name",
+		}
+	}
 }
 
 /// Authorized business mutations. Identities make retries idempotent; expected revisions fence

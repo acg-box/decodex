@@ -161,6 +161,7 @@ fn project_text(history: &Value, thread: &str, turn: &str, item: &str) -> Option
 				if let Some(kind) = change.pointer("/kind/type").and_then(Value::as_str) {
 					parts.push(format!("Change: {kind}"));
 				}
+
 				let destination = change.pointer("/kind/move_path").and_then(Value::as_str);
 
 				if let Some(path) = destination {
@@ -384,7 +385,10 @@ mod web_tests;
 mod tests {
 	use std::sync::atomic::{AtomicUsize, Ordering};
 
-	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+	use tokio::{
+		io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader},
+		time,
+	};
 
 	use crate::{
 		agent::timeline,
@@ -588,21 +592,27 @@ mod tests {
 				async {
 					let request: Value =
 						serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+
 					assert_eq!(request["method"], "thread/items/read");
+
 					let reply = serde_json::json!({"id":request["id"],"result":{"data":[{"turnId":"turn","item":{
 					"id":"item","type":"subAgentActivity","kind":kind,"agentThreadId":"child","agentPath":"/root/reviewer"
 				}}],"nextCursor":null}});
+
 					write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 				}
 			);
 			let AgentActivityDetailResult::Available { text, .. } = detail else {
 				panic!("expected event")
 			};
+
 			assert!(text.contains("/root/reviewer") && text.contains(kind));
 			assert!(!text.contains("reply"));
+
 			drop(client);
+
 			assert!(
-				tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+				time::timeout(std::time::Duration::from_secs(2), lines.next_line())
 					.await
 					.unwrap()
 					.unwrap()

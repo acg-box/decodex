@@ -9,24 +9,23 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-	AgentAppUiCall, AgentAsyncQuestionDto, AgentContextFeature, AgentExecutionOverrides,
-	AgentGoalEdit, AgentHookChange, AgentRequestedDecision, AgentToolExposureSurface,
-	ConversationModel, ConversationReasoningEffort, ConversationWorkingDirectory, EntityId,
-	HistoryText, PermissionMode, PromptForkBoundary, PromptInputUpload, Sha256Digest,
-	WeatherForecast, WireText,
+	AgentAnswerPair, AgentAppUiCall, AgentAsyncQuestionDto, AgentContextFeature,
+	AgentExecutionOverrides, AgentGoalEdit, AgentHookChange, AgentQuestionAnswer,
+	AgentRequestedDecision, AgentToolExposureSurface, ConversationModel,
+	ConversationReasoningEffort, ConversationWorkingDirectory, EntityId, HistoryText,
+	PermissionMode, PromptForkBoundary, PromptInputUpload, Sha256Digest, WeatherForecast, WireText,
+	conversation,
 };
 use decodex_core::{
 	MAX_APPROVAL_ENVELOPE_BYTES, ServiceTier,
 	agent_schedule::AgentWake,
 	assistant::{AssistantCommand, AssistantState},
 	guardian::GuardianState,
-	work::{Agent, ThreadRegistration, WorkCommand},
+	work::{Agent, ThreadRegistration, WorkCommand, WorkStatus},
 };
 
 /// Maximum work records in one complete snapshot.
 pub const MAX_AGENT_WORK_ITEMS: usize = 100;
-/// Maximum context references in one complete snapshot.
-const MAX_AGENT_CONTEXT_REFERENCES: usize = 500;
 /// Maximum undisposed inbox records in one complete snapshot.
 pub const MAX_AGENT_PENDING_EVENTS: usize = 100;
 /// Maximum encoded snapshot size, below the transport frame bound.
@@ -34,6 +33,9 @@ pub const MAX_AGENT_SNAPSHOT_BYTES: usize = 128 * 1_024;
 /// Native preparation requires the parent agent to reconnect this conversation.
 pub const NATIVE_PARENT_RECONNECT_MESSAGE: &str =
 	"Open the parent agent to reconnect this conversation.";
+
+/// Maximum context references in one complete snapshot.
+const MAX_AGENT_CONTEXT_REFERENCES: usize = 500;
 
 /// Complete selected request content assembled from bounded local protocol pages.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -63,50 +65,6 @@ impl TryFrom<String> for AgentRequestText {
 	fn try_from(value: String) -> Result<Self, Self::Error> {
 		Self::new(value)
 	}
-}
-
-impl From<AgentRequestText> for String {
-	fn from(value: AgentRequestText) -> Self {
-		value.0
-	}
-}
-
-/// A bounded, selected view of one unresolved provider request.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
-pub enum AgentRequestResult {
-	/// The exact unresolved source request.
-	Available {
-		/// Persistent inbox identity.
-		event_id: i64,
-		/// Related work identity.
-		work_id: String,
-		/// Supported provider method.
-		method: String,
-		/// Complete selected fields. Large values are assembled locally from pages.
-		request_json: AgentRequestText,
-	},
-	/// A bounded part of a complete request. Clients must assemble every part.
-	Page {
-		/// Persistent inbox identity.
-		event_id: i64,
-		/// Related work identity.
-		work_id: String,
-		/// Supported provider method.
-		method: String,
-		/// Digest of the complete selected content.
-		digest: String,
-		/// UTF-8 byte offset of this page.
-		offset: usize,
-		/// Total UTF-8 byte length of the selected content.
-		total_bytes: usize,
-		/// Exact source text at this offset.
-		text: HistoryText,
-		/// Next byte offset, absent at the end.
-		next_offset: Option<usize>,
-	},
-	/// The event is absent, resolved, unsupported, or cannot be safely projected.
-	Unavailable,
 }
 
 /// A bounded public execution update. Never contains raw provider frames or tool arguments.
@@ -147,45 +105,13 @@ pub struct AgentActivityDto {
 	pub duration_ms: Option<u64>,
 }
 
-/// Public action facts independent of the wording of an activity label.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(tag = "kind", content = "target", rename_all = "snake_case", deny_unknown_fields)]
-pub enum AgentActivityAction {
-	/// Read one file, with its public basename when available.
-	Read(Option<String>),
-	/// List files, with the public directory name when available.
-	ListFiles(Option<String>),
-	/// Search files, with the public target name and no query.
-	Search(Option<String>),
-	/// A public program or script name without arbitrary arguments.
-	Command(String),
-	/// Search the web.
-	WebSearch,
-	/// Open a web page.
-	OpenPage,
-	/// Find text on a web page.
-	FindInPage,
-	/// Invoke the native browser tool.
-	Browser,
-	/// Invoke an MCP tool without an authentication challenge.
-	McpTool,
-	/// A subagent started.
-	SubagentStarted,
-	/// The parent sent a message to a subagent.
-	SubagentInteracted,
-	/// A subagent was interrupted.
-	SubagentInterrupted,
-	/// A subagent finished a turn.
-	SubagentCompleted,
-}
-
 /// A source-bound readable entry. Raw tool or credential frames are never projected.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentHistoryEntryDto {
 	/// Complete question and answer pairs for this user message.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub answers: Vec<crate::AgentAnswerPair>,
+	pub answers: Vec<AgentAnswerPair>,
 	/// Exact native identity of a retained display fallback, when present.
 	pub native_source: Option<AgentHistorySourceDto>,
 	/// Native turn identity that binds the entry to its saved source.
@@ -264,19 +190,6 @@ pub struct AgentSpendDto {
 	pub partial: bool,
 	/// Short explanation of the source, scope and rate used.
 	pub explanation: String,
-}
-
-/// Public streamed text category; this does not change execution authority.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentLiveMessageKind {
-	/// Assistant response text.
-	#[default]
-	AgentMessage,
-	/// Proposed plan text.
-	Plan,
-	/// Public summary text, never raw reasoning content.
-	ReasoningSummary,
 }
 
 /// Current-turn text observed before final history is available.
@@ -359,6 +272,614 @@ pub struct MissingChatFolder {
 	pub cwd: ConversationWorkingDirectory,
 }
 
+/// Findings for one provider precaution. The digest binds an explicit acknowledgment.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentMisalignmentDto {
+	/// Exact findings digest; a live continuation also binds its source connection.
+	pub review_id: String,
+	/// Full provider explanation, at most 64 KiB; absent when not available.
+	pub explanation: Option<String>,
+	/// Exact continuation text, at most 1024 bytes; never automatically submitted.
+	pub continuation: Option<String>,
+}
+
+/// Explicit host-selected Agent execution policy.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentStartDto {
+	/// Persistent Agent identity.
+	pub root_id: EntityId,
+	/// Initial user request.
+	pub prompt: HistoryText,
+	/// Exact selected provider model.
+	pub model: ConversationModel,
+	/// Explicit reasoning override; absent or null inherits native configuration.
+	pub effort: Option<ConversationReasoningEffort>,
+	/// Absolute execution directory.
+	pub cwd: ConversationWorkingDirectory,
+	/// Optional explicit account; otherwise the service selects it.
+	pub account_id: Option<EntityId>,
+	/// Runtime sandbox selected by the user.
+	pub permission_mode: PermissionMode,
+}
+
+/// A user-selected local file, directory, or skill. Images use native vision input;
+/// skills use exact native skill input; other paths are references.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentAttachmentDto {
+	/// Absolute local path selected by the user.
+	pub path: ConversationWorkingDirectory,
+	/// Send this file as a native image input.
+	pub image: bool,
+	/// Exact native skill name when this path is an explicit skill reference.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub skill_name: Option<WireText>,
+}
+impl AgentAttachmentDto {
+	/// The name shown in the composer and message history. Keep the original path for delivery.
+	pub fn display_name(&self) -> String {
+		self.skill_name.as_ref().map_or_else(
+			|| Self::display_name_for_path(self.path.as_str()).unwrap_or("Attachment").to_owned(),
+			|name| format!("Skill ({})", name.as_str()),
+		)
+	}
+
+	/// Keep the source filename on native reads. Only Decodex copies have a storage prefix.
+	pub fn display_name_for_path(path: &str) -> Option<&str> {
+		if path.contains("://") || path.contains('\0') {
+			return None;
+		}
+
+		let path = Path::new(path);
+		let name = path.file_name()?.to_str()?;
+
+		if path.parent()?.ends_with(".decodex/attachments")
+			&& let Some((id, rest)) = name.split_at_checked(36)
+			&& conversation::is_canonical_uuid_v4(id)
+			&& let Some(original) = rest.strip_prefix('-').filter(|s| !s.is_empty())
+		{
+			return Some(original);
+		}
+
+		Some(name)
+	}
+}
+
+/// A task explicitly selected by the user as readable evidence.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentTaskReferenceDto {
+	/// Exact local work identity.
+	pub work_id: EntityId,
+	/// Native thread selected at composition time; never follows replacements.
+	pub thread_id: WireText,
+	/// Display label, treated as untrusted metadata.
+	pub title: WireText,
+}
+impl AgentTaskReferenceDto {
+	/// A plain text label for the selected task. The title cannot introduce another row.
+	pub fn display_name(&self) -> String {
+		format!("@{}", self.title.as_str().replace(char::is_control, " "))
+	}
+}
+
+/// The native project identity and its catalog display name.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeThreadProject {
+	/// Project ID from the native catalog.
+	pub id: String,
+	/// Project name shown in the native catalog.
+	pub name: String,
+}
+
+/// A user-accessible persistent conversation in the current native catalog.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeThreadCandidate {
+	/// Project membership, when supplied by the native catalog.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub project: Option<NativeThreadProject>,
+	/// Native update time, in microseconds since the Unix epoch.
+	#[serde(default)]
+	pub updated_at_micros: i64,
+	/// Exact native identity, retained on registration.
+	pub thread_id: String,
+	/// Native name or first message preview.
+	pub title: String,
+	/// Native conversation preview when it adds context to the title.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub preview: Option<String>,
+}
+
+/// One bounded page from the account-scoped native catalog.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeThreadPage {
+	/// Directly interactive native conversations.
+	pub threads: Vec<NativeThreadCandidate>,
+	/// Opaque cursor for the next native page.
+	pub next_cursor: Option<String>,
+}
+
+/// Safe work metadata without task instructions or provider output.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentWorkItemDto {
+	/// Opaque work identity.
+	pub id: String,
+	/// Optional parent goal identity.
+	pub parent_goal_id: Option<String>,
+	/// Work category.
+	pub kind: AgentWorkKindDto,
+	/// User-facing title.
+	pub title: String,
+	/// Exact bound thread identity.
+	pub codex_thread_id: Option<String>,
+	/// Acknowledged turn identity, retained during uncertainty.
+	pub active_turn_id: Option<String>,
+	/// Durable execution evidence.
+	pub dispatch_state: AgentDispatchStateDto,
+	/// Explicit work judgment.
+	pub status: AgentWorkStatusDto,
+	/// Next requested check, in Unix microseconds.
+	pub next_check_at_micros: Option<i64>,
+	/// Creation time, in Unix microseconds.
+	pub created_at_micros: i64,
+	/// Last modification time, in Unix microseconds.
+	pub updated_at_micros: i64,
+}
+
+/// Pending event metadata. Raw event payload and provider output are excluded.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentPendingEventDto {
+	/// Durable inbox sequence.
+	pub id: i64,
+	/// Stable event-source identity.
+	pub source_event_id: String,
+	/// Related work identity.
+	pub work_item_id: String,
+	/// Source event category.
+	pub event_kind: String,
+	/// Native requestUserInput flag. Absence never makes a request optional.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub is_blocking: Option<bool>,
+	/// Receipt time, in Unix microseconds.
+	pub created_at_micros: i64,
+	/// Whether delivery is claimed. This never means the event is disposed.
+	pub delivery_claimed: bool,
+}
+
+/// A saved folder shared by independent conversations.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectDto {
+	/// Qualified native catalog identity; absent before source registration.
+	pub native_project_id: Option<String>,
+	/// Existing accountable Project Lead; no new Agent or conversation is created.
+	pub lead_agent_id: Option<String>,
+	/// Stable workspace identity.
+	pub id: String,
+	/// Explicit conversation membership, including delegated work.
+	pub agent_ids: Vec<String>,
+	/// User-facing folder name.
+	pub name: String,
+	/// Canonical existing execution directory inherited by descendants.
+	pub directory: String,
+}
+
+/// An exact user-selected context reference and its delivery receipt.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentContextReferenceDto {
+	/// Local input event that carried the reference.
+	pub event_id: i64,
+	/// Work receiving the reference; this does not claim its current thread read it.
+	pub recipient_work_id: String,
+	/// Referenced work identity.
+	pub source_work_id: String,
+	/// Exact referenced thread, retained across subsequent work rebinding.
+	pub source_thread_id: String,
+	/// Confirmed receiving turn. None means queued, not delivered.
+	pub delivery_turn_id: Option<String>,
+}
+
+/// Address of the first answerable asynchronous question in a visible conversation.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentQuestionTargetDto {
+	/// Original native question identity. The conversation owns the text and response.
+	pub id: String,
+	/// Reconstructed history can require attention without being a new arrival.
+	pub arrived_live: bool,
+}
+
+/// One bounded work snapshot plus observed runtime identity, including a valid empty state.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentSnapshotDto {
+	/// Personal Assistant settings, teams, wakes and native context lineage.
+	pub assistant: Box<AssistantState>,
+	/// User-created persistent collaborators. Native Subagents have separate execution ownership.
+	pub agents: Box<Vec<Agent>>,
+	/// Global desired review preference and actual source readback.
+	pub guardian: Box<GuardianState>,
+	/// Work change counter and notification targets, with no private content.
+	pub work_status: Box<WorkStatus>,
+	/// Pending asynchronous questions by conversation, without text or options.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub pending_questions: Box<BTreeMap<String, AgentQuestionTargetDto>>,
+	/// Confirmed native archives included in an explicit archive catalog.
+	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+	pub archived_work_ids: Box<BTreeSet<String>>,
+	/// Attached conversations indexed by child Work ID, including pending native creation.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub side_chat_sources: Box<BTreeMap<String, String>>,
+	/// Runtime-owned reusable display slots. Never use these numbers for message routing.
+	pub agent_slots: Box<BTreeMap<String, u32>>,
+	/// Display titles keyed by native thread ID, separate from Agent identity.
+	/// An untitled Side chat has a numbered fallback.
+	pub conversation_titles: Box<BTreeMap<String, String>>,
+	/// Latest confirmed assignment for a native thread. This text conveys no execution status.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub assignment_previews: Box<BTreeMap<String, String>>,
+	/// Receiving thread to the Assistant turn that started the current request.
+	/// This display hint expires with the receiving native turn.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub active_chat_requests: Box<BTreeMap<String, String>>,
+	/// Native unread revisions by visible root thread, scoped to this runtime source.
+	/// Absence can also mean unavailable. Only an explicit read-state review permits a mark.
+	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+	pub unread_threads: Box<BTreeMap<String, String>>,
+	/// Explicit selected context references, not inferred from prose.
+	pub context_references: Box<[AgentContextReferenceDto]>,
+	/// The service is still checking its persisted connection after startup.
+	pub connection_initializing: bool,
+	/// Opaque native source identity; absent until the initial archive view is confirmed.
+	/// A present source permits reads during recovery, not command execution.
+	pub runtime_source: Option<EntityId>,
+	/// Invalidation hint for this runtime only. It does not change the send or draft identity.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub model_catalog_revision: Option<NonZeroU32>,
+	/// Saved folders with explicit conversation membership.
+	pub projects: Vec<ProjectDto>,
+	/// All work records.
+	pub work_items: Vec<AgentWorkItemDto>,
+	/// All undisposed result/event receipts.
+	pub pending_events: Vec<AgentPendingEventDto>,
+}
+impl AgentSnapshotDto {
+	/// Last used personal conversation that still appears in the active native catalog.
+	pub fn active_assistant_chat(&self) -> Option<&str> {
+		self.assistant
+			.conversation_ids
+			.iter()
+			.chain(self.assistant.agent_id.iter())
+			.find(|id| {
+				!self.archived_work_ids.contains(*id)
+					&& self.work_items.iter().any(|w| w.id == **id)
+			})
+			.map(String::as_str)
+	}
+
+	/// Visible root bindings that can carry a native read-state hint.
+	pub fn read_state_threads(&self) -> impl Iterator<Item = &str> {
+		self.work_items
+			.iter()
+			.filter(|work| {
+				work.parent_goal_id.is_none()
+					&& !self.side_chat_sources.contains_key(&work.id)
+					&& !self.archived_work_ids.contains(&work.id)
+			})
+			.filter_map(|work| work.codex_thread_id.as_deref())
+	}
+
+	/// Discard labels for threads removed from the current view.
+	pub fn retain_conversation_labels(&mut self) {
+		let visible = |thread: &String, _: &mut String| {
+			self.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
+		};
+
+		self.pending_questions.retain(|id, _| {
+			self.work_items.iter().any(|w| &w.id == id && w.codex_thread_id.is_some())
+		});
+		self.conversation_titles.retain(visible);
+		self.assignment_previews.retain(visible);
+		self.active_chat_requests.retain(visible);
+		self.unread_threads.retain(visible);
+	}
+
+	/// Check count, text, relation, timestamp, and encoded-size bounds.
+	pub fn is_valid(&self) -> bool {
+		let text = |value: &str, limit| !value.is_empty() && value.len() <= limit;
+		let optional =
+			|value: &Option<String>| value.as_deref().is_none_or(|value| text(value, 512));
+		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
+
+		self.work_status.is_valid()
+			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.agents.iter().all(|agent| {
+				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS
+					&& agent.scheduled_wakes.iter().all(|wake| {
+						text(&wake.id, 128)
+							&& text(&wake.instruction, 8_192)
+							&& wake.due_at_micros.is_none_or(|due| due >= 0)
+							&& wake.interval_seconds.is_none_or(|seconds| seconds >= 60)
+							&& wake.watch_work_id.as_deref().is_none_or(|id| {
+								wake.interval_seconds.is_some()
+									&& !id.trim().is_empty()
+									&& id.len() <= 512
+							})
+					})
+			})
+			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))
+			&& (self.unread_threads.is_empty()
+				|| (self.runtime_source.is_some() && !self.connection_initializing))
+			&& self.unread_threads.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.unread_threads.iter().all(|(thread, revision)| {
+				text(revision, 512)
+					&& !revision.chars().any(char::is_control)
+					&& self.read_state_threads().any(|id| id == thread)
+			})
+			&& self.pending_questions.iter().all(|(work, q)| {
+				self.work_items.iter().any(|w| &w.id == work && w.codex_thread_id.is_some())
+					&& text(&q.id, 4_096)
+			})
+			&& self.conversation_titles.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.assignment_previews.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.active_chat_requests.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.active_chat_requests.iter().all(|(thread, turn)| {
+				text(thread, 512)
+					&& text(turn, 512)
+					&& self.work_items.iter().any(|w| {
+						w.codex_thread_id.as_ref() == Some(thread)
+							&& w.dispatch_state == AgentDispatchStateDto::Running
+					})
+			})
+			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
+				|(thread, title)| {
+					text(thread, 512)
+						&& text(title, 1_024)
+						&& !title.chars().any(char::is_control)
+						&& !decodex_core::contains_credential_material(title)
+						&& self
+							.work_items
+							.iter()
+							.any(|w| w.codex_thread_id.as_ref() == Some(thread))
+				},
+			)
+			&& self.agent_slots.len() <= 1_024
+			&& self.agent_slots.keys().all(|key| text(key, 1_536))
+			&& self.agent_slots.values().collect::<HashSet<_>>().len() == self.agent_slots.len()
+			&& self.projects.iter().all(|workspace| {
+				text(&workspace.name, 256)
+					&& text(&workspace.directory, 4_096)
+					&& text(&workspace.id, 512)
+					&& workspace.agent_ids.iter().all(|id| ids.contains(id.as_str()))
+			})
+			&& self.work_items.len() <= MAX_AGENT_WORK_ITEMS
+			&& self.context_references.len() <= MAX_AGENT_CONTEXT_REFERENCES
+			&& self.context_references.iter().all(|r| {
+				r.event_id > 0
+					&& text(&r.recipient_work_id, 512)
+					&& text(&r.source_work_id, 512)
+					&& text(&r.source_thread_id, 512)
+					&& optional(&r.delivery_turn_id)
+			})
+			&& self.pending_events.len() <= MAX_AGENT_PENDING_EVENTS
+			&& ids.len() == self.work_items.len()
+			&& self.work_items.iter().all(|item| {
+				text(&item.id, 512)
+					&& text(&item.title, 1_024)
+					&& optional(&item.codex_thread_id)
+					&& optional(&item.active_turn_id)
+					&& item.parent_goal_id.as_deref().is_none_or(|parent| ids.contains(parent))
+					&& item.created_at_micros >= 0
+					&& item.updated_at_micros >= item.created_at_micros
+					&& item.next_check_at_micros.is_none_or(|time| time >= 0)
+			})
+			&& self.pending_events.iter().all(|event| {
+				event.id > 0
+					&& text(&event.source_event_id, 2_048)
+					&& ids.contains(event.work_item_id.as_str())
+					&& text(&event.event_kind, 128)
+					&& event.created_at_micros >= 0
+			})
+			&& serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_AGENT_SNAPSHOT_BYTES)
+	}
+}
+
+/// Native model choices from the currently connected Codex process.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentModelDto {
+	/// Exact model identifier used in turn requests.
+	pub model: ConversationModel,
+	/// Provider display name.
+	pub name: String,
+	/// Reasoning levels understood by this client and advertised by Codex.
+	pub efforts: Vec<ConversationReasoningEffort>,
+	/// Provider default, when understood by this client.
+	pub default_effort: Option<ConversationReasoningEffort>,
+	/// The provider offers the priority service tier for this model.
+	pub supports_fast: bool,
+	/// Service tiers advertised for this model and current account.
+	pub service_tiers: Vec<AgentServiceTierDto>,
+	/// Informational catalog default. Never changes an explicit user selection.
+	pub default_service_tier: Option<ServiceTier>,
+	/// Known caller-specific catalog programs; None means metadata was not supplied.
+	/// This observation never grants access or selects a program for inference.
+	pub available_cyber_programs: Option<Vec<String>>,
+	/// Provider-defined model specialty. Informational; does not change task permissions.
+	pub specialty: Option<String>,
+	/// The provider accepts image input for this model.
+	pub supports_images: bool,
+	/// Provider availability information for the current account, when supplied.
+	pub availability: Option<String>,
+	/// Native upgrade or retirement notice. An elapsed retirement deadline or removal from a
+	/// complete catalog permits default replacement; an upgrade suggestion alone does not.
+	pub upgrade: Option<AgentModelUpgradeDto>,
+}
+
+/// Provider-authored service-tier choice, distinct from model or account quota.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentServiceTierDto {
+	/// Exact native request value.
+	pub id: ServiceTier,
+	/// Provider display name.
+	pub name: String,
+	/// Provider description, including usage implications when supplied.
+	pub description: String,
+	/// Public ChatGPT pricing metadata. It never enables a tier or changes a request.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub published: Option<PublishedTierRates>,
+}
+
+/// Published multipliers relative to Standard on the same model.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishedTierRates {
+	/// Included usage multiplier.
+	pub included: String,
+	/// Purchased credit multiplier before offers.
+	pub credits: String,
+	/// Published generation ceiling, not a guaranteed speed.
+	pub max_speed: Option<String>,
+}
+
+/// Provider-advertised model replacement information.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentModelUpgradeDto {
+	/// Suggested replacement, never selected automatically.
+	pub model: ConversationModel,
+	/// Provider-authored explanation.
+	pub notice: Option<String>,
+	/// Informational retirement time as Unix seconds, when supplied.
+	pub retirement_at: Option<i64>,
+}
+
+/// Continuation bound to one unchanged source and projected tool detail.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentActivityDetailCursor {
+	/// UTF-8 byte offset in the complete filtered text.
+	pub offset: u32,
+	/// Opaque digest of source identity and complete filtered text.
+	pub fingerprint: WireText,
+}
+
+/// One native resource association; its payload is display data, not executable input.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgentResourceDto {
+	/// Stable native association identity.
+	pub id: String,
+	/// Application-defined resource category.
+	pub attachment_type: String,
+	/// Exact identity within that category.
+	pub identity_key: String,
+	/// Bounded JSON metadata for inspection.
+	pub payload_json: String,
+	/// Payload text exceeded the display bound or contained private credential material.
+	pub payload_omitted: bool,
+	/// Native creation timestamp in seconds.
+	pub created_at: i64,
+}
+
+impl From<AgentRequestText> for String {
+	fn from(value: AgentRequestText) -> Self {
+		value.0
+	}
+}
+
+/// A bounded, selected view of one unresolved provider request.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum AgentRequestResult {
+	/// The exact unresolved source request.
+	Available {
+		/// Persistent inbox identity.
+		event_id: i64,
+		/// Related work identity.
+		work_id: String,
+		/// Supported provider method.
+		method: String,
+		/// Complete selected fields. Large values are assembled locally from pages.
+		request_json: AgentRequestText,
+	},
+	/// A bounded part of a complete request. Clients must assemble every part.
+	Page {
+		/// Persistent inbox identity.
+		event_id: i64,
+		/// Related work identity.
+		work_id: String,
+		/// Supported provider method.
+		method: String,
+		/// Digest of the complete selected content.
+		digest: String,
+		/// UTF-8 byte offset of this page.
+		offset: usize,
+		/// Total UTF-8 byte length of the selected content.
+		total_bytes: usize,
+		/// Exact source text at this offset.
+		text: HistoryText,
+		/// Next byte offset, absent at the end.
+		next_offset: Option<usize>,
+	},
+	/// The event is absent, resolved, unsupported, or cannot be safely projected.
+	Unavailable,
+}
+
+/// Public action facts independent of the wording of an activity label.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", content = "target", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AgentActivityAction {
+	/// Read one file, with its public basename when available.
+	Read(Option<String>),
+	/// List files, with the public directory name when available.
+	ListFiles(Option<String>),
+	/// Search files, with the public target name and no query.
+	Search(Option<String>),
+	/// A public program or script name without arbitrary arguments.
+	Command(String),
+	/// Search the web.
+	WebSearch,
+	/// Open a web page.
+	OpenPage,
+	/// Find text on a web page.
+	FindInPage,
+	/// Invoke the native browser tool.
+	Browser,
+	/// Invoke an MCP tool without an authentication challenge.
+	McpTool,
+	/// A subagent started.
+	SubagentStarted,
+	/// The parent sent a message to a subagent.
+	SubagentInteracted,
+	/// A subagent was interrupted.
+	SubagentInterrupted,
+	/// A subagent finished a turn.
+	SubagentCompleted,
+}
+
+/// Public streamed text category; this does not change execution authority.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentLiveMessageKind {
+	/// Assistant response text.
+	#[default]
+	AgentMessage,
+	/// Proposed plan text.
+	Plan,
+	/// Public summary text, never raw reasoning content.
+	ReasoningSummary,
+}
+
 /// Latest bounded readable history for one work identity.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
@@ -411,139 +932,6 @@ pub enum AgentInputReceiptsResult {
 	},
 	/// The task or current receipts could not be read.
 	Unavailable,
-}
-
-/// Findings for one provider precaution. The digest binds an explicit acknowledgment.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentMisalignmentDto {
-	/// Exact findings digest; a live continuation also binds its source connection.
-	pub review_id: String,
-	/// Full provider explanation, at most 64 KiB; absent when not available.
-	pub explanation: Option<String>,
-	/// Exact continuation text, at most 1024 bytes; never automatically submitted.
-	pub continuation: Option<String>,
-}
-
-/// Explicit host-selected Agent execution policy.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentStartDto {
-	/// Persistent Agent identity.
-	pub root_id: EntityId,
-	/// Initial user request.
-	pub prompt: HistoryText,
-	/// Exact selected provider model.
-	pub model: ConversationModel,
-	/// Explicit reasoning override; absent or null inherits native configuration.
-	pub effort: Option<ConversationReasoningEffort>,
-	/// Absolute execution directory.
-	pub cwd: ConversationWorkingDirectory,
-	/// Optional explicit account; otherwise the service selects it.
-	pub account_id: Option<EntityId>,
-	/// Runtime sandbox selected by the user.
-	pub permission_mode: PermissionMode,
-}
-
-/// A user-selected local file, directory, or skill. Images use native vision input;
-/// skills use exact native skill input; other paths are references.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentAttachmentDto {
-	/// Absolute local path selected by the user.
-	pub path: ConversationWorkingDirectory,
-	/// Send this file as a native image input.
-	pub image: bool,
-	/// Exact native skill name when this path is an explicit skill reference.
-	#[serde(skip_serializing_if = "Option::is_none")]
-	pub skill_name: Option<WireText>,
-}
-
-impl AgentAttachmentDto {
-	/// The name shown in the composer and message history. Keep the original path for delivery.
-	pub fn display_name(&self) -> String {
-		self.skill_name.as_ref().map_or_else(
-			|| Self::display_name_for_path(self.path.as_str()).unwrap_or("Attachment").to_owned(),
-			|name| format!("Skill ({})", name.as_str()),
-		)
-	}
-
-	/// Keep the source filename on native reads. Only Decodex copies have a storage prefix.
-	pub fn display_name_for_path(path: &str) -> Option<&str> {
-		if path.contains("://") || path.contains('\0') {
-			return None;
-		}
-		let path = Path::new(path);
-		let name = path.file_name()?.to_str()?;
-
-		if path.parent()?.ends_with(".decodex/attachments")
-			&& let Some((id, rest)) = name.split_at_checked(36)
-			&& crate::conversation::is_canonical_uuid_v4(id)
-			&& let Some(original) = rest.strip_prefix('-').filter(|s| !s.is_empty())
-		{
-			return Some(original);
-		}
-
-		Some(name)
-	}
-}
-
-/// A task explicitly selected by the user as readable evidence.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct AgentTaskReferenceDto {
-	/// Exact local work identity.
-	pub work_id: EntityId,
-	/// Native thread selected at composition time; never follows replacements.
-	pub thread_id: WireText,
-	/// Display label, treated as untrusted metadata.
-	pub title: WireText,
-}
-
-impl AgentTaskReferenceDto {
-	/// A plain text label for the selected task. The title cannot introduce another row.
-	pub fn display_name(&self) -> String {
-		format!("@{}", self.title.as_str().replace(char::is_control, " "))
-	}
-}
-
-/// The native project identity and its catalog display name.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct NativeThreadProject {
-	/// Project ID from the native catalog.
-	pub id: String,
-	/// Project name shown in the native catalog.
-	pub name: String,
-}
-
-/// A user-accessible persistent conversation in the current native catalog.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct NativeThreadCandidate {
-	/// Project membership, when supplied by the native catalog.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub project: Option<NativeThreadProject>,
-	/// Native update time, in microseconds since the Unix epoch.
-	#[serde(default)]
-	pub updated_at_micros: i64,
-	/// Exact native identity, retained on registration.
-	pub thread_id: String,
-	/// Native name or first message preview.
-	pub title: String,
-	/// Native conversation preview when it adds context to the title.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub preview: Option<String>,
-}
-
-/// One bounded page from the account-scoped native catalog.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct NativeThreadPage {
-	/// Directly interactive native conversations.
-	pub threads: Vec<NativeThreadCandidate>,
-	/// Opaque cursor for the next native page.
-	pub next_cursor: Option<String>,
 }
 
 /// Explicit Agent operations. Graph judgments remain model-owned.
@@ -1079,7 +1467,7 @@ pub enum AgentActionDto {
 		/// Exact native thread displayed with the questions.
 		thread_id: WireText,
 		/// Ordered explicit answers and local skips from a single request.
-		answers: Vec<crate::AgentQuestionAnswer>,
+		answers: Vec<AgentQuestionAnswer>,
 	},
 	/// Cancel one exact pending model-capacity retry.
 	CancelCapacityRetry {
@@ -1184,294 +1572,6 @@ pub enum AgentDispatchStateDto {
 	Unknown,
 }
 
-/// Safe work metadata without task instructions or provider output.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentWorkItemDto {
-	/// Opaque work identity.
-	pub id: String,
-	/// Optional parent goal identity.
-	pub parent_goal_id: Option<String>,
-	/// Work category.
-	pub kind: AgentWorkKindDto,
-	/// User-facing title.
-	pub title: String,
-	/// Exact bound thread identity.
-	pub codex_thread_id: Option<String>,
-	/// Acknowledged turn identity, retained during uncertainty.
-	pub active_turn_id: Option<String>,
-	/// Durable execution evidence.
-	pub dispatch_state: AgentDispatchStateDto,
-	/// Explicit work judgment.
-	pub status: AgentWorkStatusDto,
-	/// Next requested check, in Unix microseconds.
-	pub next_check_at_micros: Option<i64>,
-	/// Creation time, in Unix microseconds.
-	pub created_at_micros: i64,
-	/// Last modification time, in Unix microseconds.
-	pub updated_at_micros: i64,
-}
-
-/// Pending event metadata. Raw event payload and provider output are excluded.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentPendingEventDto {
-	/// Durable inbox sequence.
-	pub id: i64,
-	/// Stable event-source identity.
-	pub source_event_id: String,
-	/// Related work identity.
-	pub work_item_id: String,
-	/// Source event category.
-	pub event_kind: String,
-	/// Native requestUserInput flag. Absence never makes a request optional.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub is_blocking: Option<bool>,
-	/// Receipt time, in Unix microseconds.
-	pub created_at_micros: i64,
-	/// Whether delivery is claimed. This never means the event is disposed.
-	pub delivery_claimed: bool,
-}
-
-/// A saved folder shared by independent conversations.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProjectDto {
-	/// Qualified native catalog identity; absent before source registration.
-	pub native_project_id: Option<String>,
-	/// Existing accountable Project Lead; no new Agent or conversation is created.
-	pub lead_agent_id: Option<String>,
-	/// Stable workspace identity.
-	pub id: String,
-	/// Explicit conversation membership, including delegated work.
-	pub agent_ids: Vec<String>,
-	/// User-facing folder name.
-	pub name: String,
-	/// Canonical existing execution directory inherited by descendants.
-	pub directory: String,
-}
-
-/// An exact user-selected context reference and its delivery receipt.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentContextReferenceDto {
-	/// Local input event that carried the reference.
-	pub event_id: i64,
-	/// Work receiving the reference; this does not claim its current thread read it.
-	pub recipient_work_id: String,
-	/// Referenced work identity.
-	pub source_work_id: String,
-	/// Exact referenced thread, retained across subsequent work rebinding.
-	pub source_thread_id: String,
-	/// Confirmed receiving turn. None means queued, not delivered.
-	pub delivery_turn_id: Option<String>,
-}
-
-/// Address of the first answerable asynchronous question in a visible conversation.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentQuestionTargetDto {
-	/// Original native question identity. The conversation owns the text and response.
-	pub id: String,
-	/// Reconstructed history can require attention without being a new arrival.
-	pub arrived_live: bool,
-}
-
-/// One bounded work snapshot plus observed runtime identity, including a valid empty state.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentSnapshotDto {
-	/// Personal Assistant settings, teams, wakes and native context lineage.
-	pub assistant: Box<AssistantState>,
-	/// User-created persistent collaborators. Native Subagents have separate execution ownership.
-	pub agents: Box<Vec<Agent>>,
-	/// Global desired review preference and actual source readback.
-	pub guardian: Box<GuardianState>,
-	/// Work change counter and notification targets, with no private content.
-	pub work_status: Box<decodex_core::work::WorkStatus>,
-	/// Pending asynchronous questions by conversation, without text or options.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub pending_questions: Box<BTreeMap<String, AgentQuestionTargetDto>>,
-	/// Confirmed native archives included in an explicit archive catalog.
-	#[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
-	pub archived_work_ids: Box<BTreeSet<String>>,
-	/// Attached conversations indexed by child Work ID, including pending native creation.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub side_chat_sources: Box<BTreeMap<String, String>>,
-	/// Runtime-owned reusable display slots. Never use these numbers for message routing.
-	pub agent_slots: Box<BTreeMap<String, u32>>,
-	/// Display titles keyed by native thread ID, separate from Agent identity.
-	/// An untitled Side chat has a numbered fallback.
-	pub conversation_titles: Box<BTreeMap<String, String>>,
-	/// Latest confirmed assignment for a native thread. This text conveys no execution status.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub assignment_previews: Box<BTreeMap<String, String>>,
-	/// Receiving thread to the Assistant turn that started the current request.
-	/// This display hint expires with the receiving native turn.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub active_chat_requests: Box<BTreeMap<String, String>>,
-	/// Native unread revisions by visible root thread, scoped to this runtime source.
-	/// Absence can also mean unavailable. Only an explicit read-state review permits a mark.
-	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	pub unread_threads: Box<BTreeMap<String, String>>,
-	/// Explicit selected context references, not inferred from prose.
-	pub context_references: Box<[AgentContextReferenceDto]>,
-	/// The service is still checking its persisted connection after startup.
-	pub connection_initializing: bool,
-	/// Opaque native source identity; absent until the initial archive view is confirmed.
-	/// A present source permits reads during recovery, not command execution.
-	pub runtime_source: Option<EntityId>,
-	/// Invalidation hint for this runtime only. It does not change the send or draft identity.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub model_catalog_revision: Option<NonZeroU32>,
-	/// Saved folders with explicit conversation membership.
-	pub projects: Vec<ProjectDto>,
-	/// All work records.
-	pub work_items: Vec<AgentWorkItemDto>,
-	/// All undisposed result/event receipts.
-	pub pending_events: Vec<AgentPendingEventDto>,
-}
-impl AgentSnapshotDto {
-	/// Last used personal conversation that still appears in the active native catalog.
-	pub fn active_assistant_chat(&self) -> Option<&str> {
-		self.assistant
-			.conversation_ids
-			.iter()
-			.chain(self.assistant.agent_id.iter())
-			.find(|id| {
-				!self.archived_work_ids.contains(*id)
-					&& self.work_items.iter().any(|w| w.id == **id)
-			})
-			.map(String::as_str)
-	}
-
-	/// Visible root bindings that can carry a native read-state hint.
-	pub fn read_state_threads(&self) -> impl Iterator<Item = &str> {
-		self.work_items
-			.iter()
-			.filter(|work| {
-				work.parent_goal_id.is_none()
-					&& !self.side_chat_sources.contains_key(&work.id)
-					&& !self.archived_work_ids.contains(&work.id)
-			})
-			.filter_map(|work| work.codex_thread_id.as_deref())
-	}
-
-	/// Discard labels for threads removed from the current view.
-	pub fn retain_conversation_labels(&mut self) {
-		let visible = |thread: &String, _: &mut String| {
-			self.work_items.iter().any(|work| work.codex_thread_id.as_ref() == Some(thread))
-		};
-
-		self.pending_questions.retain(|id, _| {
-			self.work_items.iter().any(|w| &w.id == id && w.codex_thread_id.is_some())
-		});
-		self.conversation_titles.retain(visible);
-		self.assignment_previews.retain(visible);
-		self.active_chat_requests.retain(visible);
-		self.unread_threads.retain(visible);
-	}
-
-	/// Check count, text, relation, timestamp, and encoded-size bounds.
-	pub fn is_valid(&self) -> bool {
-		let text = |value: &str, limit| !value.is_empty() && value.len() <= limit;
-		let optional =
-			|value: &Option<String>| value.as_deref().is_none_or(|value| text(value, 512));
-		let ids: HashSet<_> = self.work_items.iter().map(|item| item.id.as_str()).collect();
-
-		self.work_status.is_valid()
-			&& self.projects.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.agents.iter().all(|agent| {
-				agent.scheduled_wakes.len() <= MAX_AGENT_WORK_ITEMS
-					&& agent.scheduled_wakes.iter().all(|wake| {
-						text(&wake.id, 128)
-							&& text(&wake.instruction, 8_192)
-							&& wake.due_at_micros.is_none_or(|due| due >= 0)
-							&& wake.interval_seconds.is_none_or(|seconds| seconds >= 60)
-							&& wake.watch_work_id.as_deref().is_none_or(|id| {
-								wake.interval_seconds.is_some()
-									&& !id.trim().is_empty()
-									&& id.len() <= 512
-							})
-					})
-			})
-			&& self.archived_work_ids.iter().all(|id| ids.contains(id.as_str()))
-			&& (self.unread_threads.is_empty()
-				|| (self.runtime_source.is_some() && !self.connection_initializing))
-			&& self.unread_threads.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.unread_threads.iter().all(|(thread, revision)| {
-				text(revision, 512)
-					&& !revision.chars().any(char::is_control)
-					&& self.read_state_threads().any(|id| id == thread)
-			})
-			&& self.pending_questions.iter().all(|(work, q)| {
-				self.work_items.iter().any(|w| &w.id == work && w.codex_thread_id.is_some())
-					&& text(&q.id, 4096)
-			})
-			&& self.conversation_titles.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.assignment_previews.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.active_chat_requests.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.active_chat_requests.iter().all(|(thread, turn)| {
-				text(thread, 512)
-					&& text(turn, 512)
-					&& self.work_items.iter().any(|w| {
-						w.codex_thread_id.as_ref() == Some(thread)
-							&& w.dispatch_state == AgentDispatchStateDto::Running
-					})
-			})
-			&& self.conversation_titles.iter().chain(self.assignment_previews.iter()).all(
-				|(thread, title)| {
-					text(thread, 512)
-						&& text(title, 1_024)
-						&& !title.chars().any(char::is_control)
-						&& !decodex_core::contains_credential_material(title)
-						&& self
-							.work_items
-							.iter()
-							.any(|w| w.codex_thread_id.as_ref() == Some(thread))
-				},
-			)
-			&& self.agent_slots.len() <= 1_024
-			&& self.agent_slots.keys().all(|key| text(key, 1_536))
-			&& self.agent_slots.values().collect::<HashSet<_>>().len() == self.agent_slots.len()
-			&& self.projects.iter().all(|workspace| {
-				text(&workspace.name, 256)
-					&& text(&workspace.directory, 4_096)
-					&& text(&workspace.id, 512)
-					&& workspace.agent_ids.iter().all(|id| ids.contains(id.as_str()))
-			})
-			&& self.work_items.len() <= MAX_AGENT_WORK_ITEMS
-			&& self.context_references.len() <= MAX_AGENT_CONTEXT_REFERENCES
-			&& self.context_references.iter().all(|r| {
-				r.event_id > 0
-					&& text(&r.recipient_work_id, 512)
-					&& text(&r.source_work_id, 512)
-					&& text(&r.source_thread_id, 512)
-					&& optional(&r.delivery_turn_id)
-			})
-			&& self.pending_events.len() <= MAX_AGENT_PENDING_EVENTS
-			&& ids.len() == self.work_items.len()
-			&& self.work_items.iter().all(|item| {
-				text(&item.id, 512)
-					&& text(&item.title, 1_024)
-					&& optional(&item.codex_thread_id)
-					&& optional(&item.active_turn_id)
-					&& item.parent_goal_id.as_deref().is_none_or(|parent| ids.contains(parent))
-					&& item.created_at_micros >= 0
-					&& item.updated_at_micros >= item.created_at_micros
-					&& item.next_check_at_micros.is_none_or(|time| time >= 0)
-			})
-			&& self.pending_events.iter().all(|event| {
-				event.id > 0
-					&& text(&event.source_event_id, 2_048)
-					&& ids.contains(event.work_item_id.as_str())
-					&& text(&event.event_kind, 128)
-					&& event.created_at_micros >= 0
-			})
-			&& serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_AGENT_SNAPSHOT_BYTES)
-	}
-}
-
 /// Account quota blocked connection to the shared Agent runtime.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -1501,77 +1601,6 @@ pub enum AgentSnapshotResult {
 	},
 }
 
-/// Native model choices from the currently connected Codex process.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentModelDto {
-	/// Exact model identifier used in turn requests.
-	pub model: ConversationModel,
-	/// Provider display name.
-	pub name: String,
-	/// Reasoning levels understood by this client and advertised by Codex.
-	pub efforts: Vec<ConversationReasoningEffort>,
-	/// Provider default, when understood by this client.
-	pub default_effort: Option<ConversationReasoningEffort>,
-	/// The provider offers the priority service tier for this model.
-	pub supports_fast: bool,
-	/// Service tiers advertised for this model and current account.
-	pub service_tiers: Vec<AgentServiceTierDto>,
-	/// Informational catalog default. Never changes an explicit user selection.
-	pub default_service_tier: Option<ServiceTier>,
-	/// Known caller-specific catalog programs; None means metadata was not supplied.
-	/// This observation never grants access or selects a program for inference.
-	pub available_cyber_programs: Option<Vec<String>>,
-	/// Provider-defined model specialty. Informational; does not change task permissions.
-	pub specialty: Option<String>,
-	/// The provider accepts image input for this model.
-	pub supports_images: bool,
-	/// Provider availability information for the current account, when supplied.
-	pub availability: Option<String>,
-	/// Native upgrade or retirement notice. An elapsed retirement deadline or removal from a
-	/// complete catalog permits default replacement; an upgrade suggestion alone does not.
-	pub upgrade: Option<AgentModelUpgradeDto>,
-}
-
-/// Provider-authored service-tier choice, distinct from model or account quota.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentServiceTierDto {
-	/// Exact native request value.
-	pub id: ServiceTier,
-	/// Provider display name.
-	pub name: String,
-	/// Provider description, including usage implications when supplied.
-	pub description: String,
-	/// Public ChatGPT pricing metadata. It never enables a tier or changes a request.
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub published: Option<PublishedTierRates>,
-}
-
-/// Published multipliers relative to Standard on the same model.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PublishedTierRates {
-	/// Included usage multiplier.
-	pub included: String,
-	/// Purchased credit multiplier before offers.
-	pub credits: String,
-	/// Published generation ceiling, not a guaranteed speed.
-	pub max_speed: Option<String>,
-}
-
-/// Provider-advertised model replacement information.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentModelUpgradeDto {
-	/// Suggested replacement, never selected automatically.
-	pub model: ConversationModel,
-	/// Provider-authored explanation.
-	pub notice: Option<String>,
-	/// Informational retirement time as Unix seconds, when supplied.
-	pub retirement_at: Option<i64>,
-}
-
 /// Read-only capability evidence. Absence never means a disabled feature.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(tag = "outcome", content = "data", rename_all = "snake_case", deny_unknown_fields)]
@@ -1585,16 +1614,6 @@ pub enum AgentCapabilitiesResult {
 	},
 	/// The connection or complete catalog could not be read.
 	Unavailable,
-}
-
-/// Continuation bound to one unchanged source and projected tool detail.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentActivityDetailCursor {
-	/// UTF-8 byte offset in the complete filtered text.
-	pub offset: u32,
-	/// Opaque digest of source identity and complete filtered text.
-	pub fingerprint: WireText,
 }
 
 /// Selected readable tool evidence for one exact native item.
@@ -1632,24 +1651,6 @@ impl AgentActivityDetailResult {
 					&& cursor.is_none_or(|prior| prior.fingerprint == next.fingerprint)
 			})
 	}
-}
-
-/// One native resource association; its payload is display data, not executable input.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct AgentResourceDto {
-	/// Stable native association identity.
-	pub id: String,
-	/// Application-defined resource category.
-	pub attachment_type: String,
-	/// Exact identity within that category.
-	pub identity_key: String,
-	/// Bounded JSON metadata for inspection.
-	pub payload_json: String,
-	/// Payload text exceeded the display bound or contained private credential material.
-	pub payload_omitted: bool,
-	/// Native creation timestamp in seconds.
-	pub created_at: i64,
 }
 
 /// Native association reads distinguish a confirmed empty list from unavailable storage.
@@ -1711,6 +1712,7 @@ mod tests {
 			assert!(file.path.as_str().ends_with(&stored));
 			assert_eq!(copy("Pictures", &stored).display_name(), stored);
 		}
+
 		assert_eq!(
 			copy(".decodex/attachments", "backup-notes.txt").display_name(),
 			"backup-notes.txt"

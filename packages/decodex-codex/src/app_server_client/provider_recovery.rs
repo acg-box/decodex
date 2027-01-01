@@ -34,13 +34,13 @@ pub enum NativeProviderRefusal {
 		required_model_provider: String,
 	},
 }
-
 impl NativeProviderRefusal {
 	/// A message string or a changed default alone never authorizes a recovery fork.
 	pub fn from_error(error: &RpcError) -> Option<Self> {
 		if error.code != -32_600 {
 			return None;
 		}
+
 		let refusal: Self = serde_json::from_value(error.data.clone()?).ok()?;
 		let valid = |id: &str| {
 			!id.trim().is_empty() && id.len() <= 512 && !id.chars().any(char::is_control)
@@ -54,6 +54,7 @@ impl NativeProviderRefusal {
 			Self::PolicyConflict { model_provider, required_model_provider } =>
 				valid(model_provider) && valid(required_model_provider),
 		};
+
 		complete.then_some(refusal)
 	}
 }
@@ -117,6 +118,7 @@ impl AppServerClient {
 		thread: &str,
 	) -> Result<Option<ProviderRecovery>, ClientError> {
 		let Some(refusal) = self.provider_refusal(thread) else { return Ok(None) };
+
 		if let NativeProviderRefusal::PolicyConflict { model_provider, required_model_provider } =
 			refusal
 		{
@@ -125,12 +127,15 @@ impl AppServerClient {
 				required_model_provider: Some(required_model_provider),
 			}));
 		}
+
 		let recovery = time::timeout(Duration::from_secs(8), async {
 			let metadata = self.thread_read(serde_json::json!({"threadId":thread})).await?;
 			let cwd = metadata["thread"]["cwd"].as_str().ok_or(ClientError::InvalidFrame)?;
+
 			if metadata["thread"]["id"] != thread {
 				return Err(ClientError::InvalidFrame);
 			}
+
 			let response = self
 				.request("config/read", serde_json::json!({"cwd":cwd,"includeLayers":false}))
 				.await?;
@@ -142,14 +147,17 @@ impl AppServerClient {
 					if config.get("model_providers").and_then(|m| m.get(model_provider)).is_some() {
 						return Ok(None);
 					}
+
 					(model_provider, None)
 				},
 				NativeProviderRefusal::PolicyConflict { .. } =>
 					return Err(ClientError::StaleHistory),
 			};
+
 			if metadata["thread"]["modelProvider"].as_str() != Some(original.as_str()) {
 				return Err(ClientError::StaleHistory);
 			}
+
 			// Config can omit the default. Only Codex can resolve that value under managed policy.
 			let selected = match config.get("model_provider") {
 				Some(Value::String(value))
@@ -169,6 +177,7 @@ impl AppServerClient {
 					required_model_provider: None,
 				}));
 			};
+
 			Ok(Some(ProviderRecovery::Fork {
 				model_provider: original.clone(),
 				current_model_provider: selected.to_owned(),
@@ -176,12 +185,14 @@ impl AppServerClient {
 		})
 		.await
 		.map_err(|_| ClientError::Io)??;
+
 		if self.provider_refusal(thread).as_ref() != Some(&refusal) {
 			return Err(ClientError::StaleHistory);
 		}
 		if recovery.is_none() {
 			self.server_requests.clear_provider_refusal(thread, &refusal);
 		}
+
 		Ok(recovery)
 	}
 
@@ -200,52 +211,65 @@ mod tests {
 	use serde_json::Value;
 	use tokio::io::{self, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
-	use crate::app_server_client::provider_recovery::{AppServerClient, NativeProviderRefusal};
+	use crate::app_server_client::provider_recovery::{
+		AppServerClient, NativeProviderRefusal, ProviderRecovery,
+	};
 
 	#[tokio::test]
 	async fn only_a_missing_provider_can_use_the_configured_alternative_and_restoring_it_clears_the_offer()
 	 {
-		use super::ProviderRecovery;
 		let (local, remote) = io::duplex(16_384);
 		let (read, write) = io::split(local);
 		let (client, _events) = AppServerClient::from_io(read, write);
 		let server = tokio::spawn(async move {
 			let (read, mut write) = io::split(remote);
 			let mut lines = BufReader::new(read).lines();
+
 			for step in 0..8 {
 				let request: Value =
 					serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
 				let mut reply = serde_json::json!({"id":request["id"]});
+
 				match step {
 					0 | 1 => {
 						assert_eq!(request["method"], "thread/resume");
+
 						let error = if step == 0 {
 							serde_json::json!({"type":"modelProviderPolicyConflict","modelProvider":"old","requiredModelProvider":"new"})
 						} else {
 							serde_json::json!({"type":"modelProviderNotConfigured","modelProvider":"old"})
 						};
+
 						reply["error"] = serde_json::json!({"code":-32_600,"message":"unavailable","data":error});
 					},
 					2 | 4 | 6 => {
 						assert_eq!(request["method"], "thread/read");
+
 						reply["result"] = serde_json::json!({"thread":{"id":"source","modelProvider":"old","cwd":"/workspace"}});
 					},
 					_ => {
 						assert_eq!(request["method"], "config/read");
 						assert_eq!(request["params"]["cwd"], "/workspace");
+
 						let mut routes = serde_json::json!({"new":{}});
+
 						if step == 7 {
 							routes["old"] = serde_json::json!({});
 						}
+
 						let selected = (step != 3).then_some("new");
+
 						reply["result"] = serde_json::json!({"config":{"model_provider":selected,"model_providers":routes}});
 					},
 				}
+
 				write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
 			}
+
 			assert!(lines.next_line().await.unwrap().is_none());
 		});
 		let resume = || client.thread_resume(serde_json::json!({"threadId":"source"}));
+
 		assert!(resume().await.is_err());
 		assert_eq!(
 			client.provider_recovery("source").await.unwrap(),
@@ -271,8 +295,11 @@ mod tests {
 		);
 		assert!(client.provider_recovery("source").await.unwrap().is_none());
 		assert!(client.provider_refusal("source").is_none());
+
 		client.close();
+
 		drop(client);
+
 		server.await.unwrap();
 	}
 

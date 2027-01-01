@@ -1,8 +1,9 @@
 //! Durable Work ownership. Transactions fence requirements, requests and assessments.
+pub(crate) mod delivery;
+
 mod chat;
 mod collaboration;
 mod commands;
-pub(crate) mod delivery;
 mod feedback;
 mod inputs;
 mod methods;
@@ -13,13 +14,13 @@ mod review;
 use rusqlite::{Connection, OptionalExtension as _, Params, TransactionBehavior};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::{DatabaseError, SqliteStore, StoreError, agent_schedule, error};
+use crate::{DatabaseError, SqliteStore, StoreError, agent_schedule, assistant, error};
 use decodex_core::work::{
 	CollaborationInstruction, CollaborationRequest, CollaborationState, NativeAssignmentProof,
-	NativeWorkDelivery, Work, WorkCommand, WorkPortfolio, WorkRequirements, WorkResult, WorkState,
+	NativeWorkDelivery, ResultSource, WORK_PAGE_SIZE, Work, WorkCommand, WorkNext, WorkPortfolio,
+	WorkQuery, WorkRequirements, WorkResult, WorkState,
 };
-
-use decodex_core::work::{WORK_PAGE_SIZE as PAGE_SIZE, WorkQuery};
+use overview::Viewer;
 
 impl SqliteStore {
 	/// Read an exact committed business receipt before repeating external evidence checks.
@@ -53,17 +54,20 @@ impl SqliteStore {
 			let page = overview::page(
 				&tx,
 				&WorkQuery::default(),
-				actor.map_or(overview::Viewer::User, overview::Viewer::Agent),
+				actor.map_or(Viewer::User, Viewer::Agent),
 				work_id.as_deref(),
 			)?;
 			let next = work_id.and_then(|_| page.works.first().map(|w| w.next));
 			let mut p = overview::headers(page);
+
 			p.next = next;
 			p.summary_only = false;
+
 			if !p.works.is_empty() {
 				overview::details(&tx, &mut p, actor)?;
+
 				if actor.is_none()
-					&& p.next == Some(decodex_core::work::WorkNext::Decision)
+					&& p.next == Some(WorkNext::Decision)
 					&& let Some(d) = p.decisions.iter().find(|d| {
 						d.answer.is_none() && d.requirements_id == p.works[0].requirements.id
 					})
@@ -72,7 +76,9 @@ impl SqliteStore {
 					p.continue_after = Some(d.id.clone());
 				}
 			}
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(p)
 		})
 		.await
@@ -102,32 +108,43 @@ impl SqliteStore {
 			let tx = c
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(error::sqlite_error)?;
+
 			agent(&tx, &actor)?;
+
 			let first = results.first().ok_or_else(conflict)?;
 			let w = read_work(&tx, &first.work_id)?;
+
 			for result in &results {
 				let key = result.id.clone();
 				let command = WorkCommand::RecordResult { result: result.clone() };
 				let json = encode(&command)?;
+
 				if command_applied(&tx, &actor, &key, &json)? {
 					continue;
 				}
+
 				active(&w)?;
+
 				if result.work_id != w.id
 					|| result.requirements_id != w.requirements.id
-					|| !matches!(result.source, decodex_core::work::ResultSource::Artifact { .. })
+					|| !matches!(result.source, ResultSource::Artifact { .. })
 				{
 					return Err(conflict());
 				}
+
 				commands::apply(&tx, &actor, &key, command, false)?;
+
 				tx.execute(
 					"INSERT INTO work_commands VALUES(?1,?2,?3)",
 					rusqlite::params![key, actor, json],
 				)
 				.map_err(error::sqlite_error)?;
 			}
+
 			chat::draft(&tx, &thread, &turn, first)?;
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -141,12 +158,16 @@ impl SqliteStore {
 		if drafts.is_empty() {
 			return Ok(());
 		}
+
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+
 			for (thread, turn, result) in drafts {
 				chat::draft(&tx, &thread, &turn, &result)?;
 			}
+
 			tx.commit().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -162,11 +183,16 @@ impl SqliteStore {
 		user: bool,
 	) -> Result<(), StoreError> {
 		text(&key, 512)?;
+
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
+
 			agent(&tx, &actor)?;
+
 			commands::apply(&tx, &actor, &key, command, user)?;
+
 			tx.rollback().map_err(error::sqlite_error)?;
+
 			Ok(())
 		})
 		.await
@@ -210,11 +236,13 @@ impl SqliteStore {
 			}
 
 			let mut command = command;
+
 			if let Some(export) = export {
 				match &mut command {
 					WorkCommand::RecordResult { result } => {
-						let decodex_core::work::ResultSource::Artifact { path, .. } = &mut result.source
+						let ResultSource::Artifact { path, .. } = &mut result.source
 						else { return Err(conflict()) };
+
 						*path = export;
 					},
 					WorkCommand::AddMaterial { material } if material.sha256.is_some() =>
@@ -222,18 +250,21 @@ impl SqliteStore {
 					_ => return Err(conflict()),
 				}
 			}
+
 			let acceptance = match &command {
 				WorkCommand::Complete { work_id, expected_requirements, .. } => {
 					if !user_authority {
 						let expected = reviewed.ok_or_else(|| {
 							invalid("Review the delivery before accepting it.")
 						})?;
+
 						if delivery::evidence(&tx, &actor, work_id)? != Some((expected, false)) {
 							return Err(invalid(
 								"Work changed during review. Check the current delivery again.",
 							));
 						}
 					}
+
 					Some((work_id.clone(), expected_requirements.clone()))
 				},
 				_ if reviewed.is_some() => return Err(conflict()),
@@ -246,21 +277,22 @@ impl SqliteStore {
 				| WorkCommand::Complete { work_id, expected_requirements, .. } => Some((work_id.clone(), expected_requirements.clone())),
 				_ => None,
 			};
-
 			let review = match &command {
 				WorkCommand::RecordResult { result }
                     if !user_authority && result.instruction_id.is_none()
-                        && matches!(result.source, decodex_core::work::ResultSource::Artifact { .. }) =>
+                        && matches!(result.source, ResultSource::Artifact{ .. }) =>
                     Some(chat::review(result, false)),
 				_=>None
 			};
+
 			commands::apply(&tx, &actor, &command_id, command, user_authority)?;
+
 			if let Some(link) = review {
 				chat::attach(&tx,&actor,&command_id,link,None)?;
 			}
-
 			if let Some((work, revision)) = changed_work {
 				crate::agent::retire_stale_instructions(&tx, Some(&work), None)?;
+
                 tx.execute(
                     "UPDATE agent_inbox_events SET disposition='resolved',
                         disposition_note='This assignment ended or its requirements changed.',
@@ -283,14 +315,17 @@ impl SqliteStore {
 				rusqlite::params![command_id, actor, json],
             )
             .map_err(crate::error::sqlite_error)?;
+
             if let Some((work, requirements)) = acceptance {
                 tx.execute("INSERT INTO work_acceptances(work_id,requirements_id,command_id,by_user,accepted_at_micros)
                     VALUES(?1,?2,?3,?4,?5)",rusqlite::params![work,requirements,command_id,user_authority,crate::unix_micros()?])
                     .map_err(crate::error::sqlite_error)?;
+
 				if !user_authority {
 					chat::link(&tx, &actor, &work, &command_id, None)?;
 				}
             }
+
 			tx.commit().map_err(crate::error::sqlite_error)?;
 
 			Ok(())
@@ -308,6 +343,7 @@ impl SqliteStore {
 		events: &[i64],
 	) -> Result<Option<WorkPortfolio>, StoreError> {
 		let events = encode(&events)?;
+
 		self.run(move |c| {
 			let tx = c.transaction().map_err(error::sqlite_error)?;
 			// Avoid the full Work query on an unrelated chat turn.
@@ -320,21 +356,22 @@ impl SqliteStore {
 					|r| r.get(0),
 				)
 				.map_err(error::sqlite_error)?;
-			let assistant = crate::assistant::identity(&tx, &agent)?.is_some();
+			let assistant = assistant::identity(&tx, &agent)?.is_some();
+
 			if !assigned {
 				return Ok(assistant.then(|| overview::headers(Default::default())));
 			}
-			let page = overview::page(
-				&tx,
-				&WorkQuery::default(),
-				overview::Viewer::Turn(&agent, &events),
-				None,
-			)?;
+
+			let page =
+				overview::page(&tx, &WorkQuery::default(), Viewer::Turn(&agent, &events), None)?;
 			let mut overview = overview::headers(page);
+
 			if overview.works.is_empty() {
 				return Ok(assistant.then_some(overview));
 			}
+
 			overview::requests(&tx, &mut overview, Some(&agent), Some(&events))?;
+
 			Ok(Some(overview))
 		})
 		.await

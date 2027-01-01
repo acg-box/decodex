@@ -1,13 +1,17 @@
 //! Read public native messages through the existing bounded item-page owner.
 pub(crate) mod excerpts;
 
+pub(crate) use decodex_codex::app_server_client::assistant_text;
+
 use std::{collections::HashSet, mem, time::Duration};
 
 use serde_json::Value;
 use tokio::time;
 
-use crate::{agent, agent_message_history::excerpts::Exchange};
-pub(crate) use decodex_codex::app_server_client::assistant_text;
+use crate::{
+	agent::{self, selected_input},
+	agent_message_history::excerpts::Exchange,
+};
 use decodex_codex::app_server_client::{AppServerClient, ClientError, MAX_FRAME_BYTES};
 
 pub(crate) struct History {
@@ -18,25 +22,6 @@ pub(crate) struct History {
 pub(crate) struct Message {
 	pub user: bool,
 	pub text: String,
-}
-
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Purpose {
-	#[default]
-	History,
-	Voice,
-	Title,
-	Assistant,
-}
-
-impl Purpose {
-	fn voice(self) -> bool {
-		matches!(self, Self::Voice | Self::Assistant)
-	}
-
-	fn final_only(self) -> bool {
-		matches!(self, Self::Title | Self::Assistant)
-	}
 }
 
 #[derive(Default)]
@@ -109,6 +94,24 @@ impl Recent {
 	}
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Purpose {
+	#[default]
+	History,
+	Voice,
+	Title,
+	Assistant,
+}
+impl Purpose {
+	fn voice(self) -> bool {
+		matches!(self, Self::Voice | Self::Assistant)
+	}
+
+	fn final_only(self) -> bool {
+		matches!(self, Self::Title | Self::Assistant)
+	}
+}
+
 // Input is newest-first, including native item order within each turn.
 pub(crate) fn select(messages: &[Message]) -> Vec<Exchange> {
 	let mut exchanges = Vec::new();
@@ -150,6 +153,7 @@ pub(crate) async fn read(
 	voice: bool,
 ) -> Result<History, ClientError> {
 	let purpose = if voice { Purpose::Voice } else { Purpose::History };
+
 	time::timeout(Duration::from_secs(25), read_inner(client, thread, purpose))
 		.await
 		.map_err(|_| ClientError::Io)?
@@ -207,7 +211,7 @@ fn visible<'a>(
 				// A title describes the question. Exclude only the verified, separate
 				// file and reference envelopes. Keep genuine user text and all handoffs.
 				let omit_context =
-					purpose == Purpose::Title && agent::selected_input::split(parts).is_some();
+					purpose == Purpose::Title && selected_input::split(parts).is_some();
 				let text = parts
 					.iter()
 					.enumerate()

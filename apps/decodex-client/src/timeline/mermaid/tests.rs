@@ -1,7 +1,7 @@
 //! Desktop integration contracts, independent of Ondine's parser and layout test suite.
 use roxmltree::{Document, Node};
 
-use crate::timeline::mermaid::{self, svg};
+use crate::timeline::mermaid::{self, Images, svg};
 
 const DARK: mermaid::Palette =
 	mermaid::Palette { colors: [0x141a24, 0xdee2ea, 0xa7b1c0, 0x89b2f7], dark: true };
@@ -18,6 +18,7 @@ fn every_diagram_type_rasterizes_with_the_desktop_theme() {
 	for (kind, source) in fixtures {
 		let raster =
 			mermaid::raster(&source, DARK).unwrap_or_else(|error| panic!("{kind}: {error}"));
+
 		assert!(
 			raster.pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0),
 			"{kind}: empty image"
@@ -117,6 +118,7 @@ fn light_and_dark_diagrams_keep_the_same_geometry_and_authored_fills() {
 		mermaid::Palette { colors: [0x1a1b26, 0xc0caf5, 0xa9b1d6, 0xbb9af7], dark: true },
 	)
 	.expect("Tokyo Night diagram");
+
 	assert_eq!((light.width, light.height), (dark.width, dark.height));
 	assert_eq!((tokyo.width, tokyo.height), (dark.width, dark.height));
 	assert!(tokyo.svg.contains("#c0caf5"));
@@ -189,25 +191,32 @@ fn rasterization_paints_the_label_inside_the_node() {
 	let render = |svg: &str| nsh_core::svg::rasterize_scaled(svg.as_bytes(), 2.).expect("image");
 	let labelled = render(&diagram.svg);
 	let control = render(&blank);
+
 	assert_eq!(control.size, labelled.size);
 	assert!(control.pixels != labelled.pixels, "NSH dropped the text from the desktop image");
 }
 
 #[test]
 fn recently_used_diagrams_survive_remounts_and_themes_are_independent() {
-	let mut images = mermaid::Images::default();
+	let mut images = Images::default();
 	let source = "flowchart LR\nA[Forecast]";
 	let diagram = mermaid::prepare(source, DARK).expect("diagram");
 	let bytes = diagram.bytes + source.len();
+
 	images.insert(source.into(), DARK, Some(diagram.clone()));
 	images.insert(source.into(), DARK, Some(diagram));
+
 	assert_eq!(images.bytes, bytes);
 	assert!(images.get(source, LIGHT).is_none());
+
 	for index in 0..63 {
 		images.insert(index.to_string().into(), LIGHT, None);
 	}
+
 	assert!(images.get(source, DARK).flatten().is_some());
+
 	images.insert("another".into(), LIGHT, None);
+
 	assert!(images.get("0", LIGHT).is_none());
 	assert!(images.get(source, DARK).flatten().is_some());
 	assert_eq!(images.entries.len(), 64);

@@ -41,449 +41,60 @@
 
 use std::{
 	collections::HashMap,
-	env, fs, hint,
+	env,
+	error::Error,
+	fs, hint, mem,
 	os::unix::fs::MetadataExt as _,
+	path::Path,
 	sync::Arc,
 	thread::{self, Builder},
 	time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use decodex_core::{DecodexClientConfig, DecodexRoot, LocalTrustPolicy};
-use decodex_protocol::{
-	AgentActionDto, AgentCapabilitiesResult, AgentDispatchStateDto, AgentHistoryResult,
-	AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult, AgentOutputResult,
-	AgentPermissionState, AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentSnapshotDto,
-	AgentSnapshotResult, AgentTimelineContent, AgentTimelineEntry, AgentTimelinePage,
-	AgentTimelineResult, AgentUsageEstimateResult, AgentWorkItemDto, AgentWorkKindDto,
-	AgentWorkStatusDto, CURRENT_VERSION, ClientMessage, ClientProfile, CommandError,
-	CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope, ConversationModel,
-	ConversationReasoningEffort as Effort, Cursor, DoctorCheck, DoctorComponent, DoctorIssue,
-	DoctorReport, DoctorStatus, EntityId, EntityRevision, InitialExecutionDefaults,
-	InitialModelCatalogResult, InitialModelDefaults, LocalTransportAuthority,
-	LocalTransportListener, LocalTransportStream, NativeThreadPage, ProjectDto, QueryPayload,
-	QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, ResultPayload,
-	ServerId, ServerInstanceId, ServerMessage, ServerWelcome, SnapshotEnvelope, WireText,
-};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tempfile::TempDir;
-use tokio::sync::Mutex;
+use tokio::{signal, sync::Mutex, time};
 use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
 
+use decodex_core::{DecodexClientConfig, DecodexRoot, LocalTrustPolicy};
+use decodex_database::SqliteStore;
+use decodex_protocol::{
+	AgentActionDto, AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus,
+	AgentAutomationSchedule, AgentCapabilitiesResult, AgentDeliveriesResult, AgentDispatchStateDto,
+	AgentExchangeQuestionDto, AgentExchangesResult, AgentHistoryResult, AgentInputReceiptsResult,
+	AgentLiveMessageDto, AgentModelDto, AgentModelSettingsResult, AgentOutputRate,
+	AgentOutputResult, AgentPermissionState, AgentQuestionTargetDto, AgentResourcesResult,
+	AgentSampleAnswer, AgentSamplePhase, AgentSampleStatus, AgentScheduledFollowupOccurrence,
+	AgentScheduledFollowupOrigin, AgentScheduledFollowupResult, AgentSnapshotDto,
+	AgentSnapshotResult, AgentThreadMetrics, AgentThreadTokenBreakdown, AgentTimelineContent,
+	AgentTimelineEntry, AgentTimelinePage, AgentTimelineResult, AgentUsageEstimateResult,
+	AgentWorkItemDto, AgentWorkKindDto, AgentWorkStatusDto, CURRENT_VERSION, ClientMessage,
+	ClientProfile, CommandError, CommandOutcome, CommandPayload, CommandReceipt,
+	CommandResultEnvelope, ConversationMatch, ConversationMatches, ConversationModel,
+	ConversationReasoningEffort, ConversationSearchMatcher, ConversationSearchOptions, Cursor,
+	DoctorCheck, DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId,
+	EntityRevision, InitialExecutionDefaults, InitialModelCatalogResult, InitialModelDefaults,
+	LocalTransportAuthority, LocalTransportListener, LocalTransportStream, NativeAgentsResult,
+	NativeBoardPage, NativeThreadCandidate, NativeThreadPage, NativeThreadProject, ProjectDto,
+	QueryEnvelope, QueryPayload, QueryResultEnvelope, QueryResultPayload, ReceiptDisposition,
+	ReconnectMode, ResourceOwner, ResourceOwnersResult, ResultPayload, ServerId, ServerInstanceId,
+	ServerMessage, ServerWelcome, SnapshotEnvelope, WireText, work::Agent,
+};
+#[cfg(test)]
+use decodex_protocol::{
+	AgentClient, AgentCommandResponse, ConversationWorkingDirectory, DoctorClient, HistoryText,
+	IdempotencyKey, InitialModelCatalogRequest, ModelCatalogPurpose, RetainedSession,
+	SessionCancellation,
+};
+
 type Socket = WebSocketStream<LocalTransportStream>;
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-// Run outside the client so its process CPU and memory measurements exclude
-// the workers. The fixture exits with each sample. Bound load if the runner dies.
-fn load_cpu(workers: usize) -> Result<()> {
-	if !(1..=thread::available_parallelism()?.get()).contains(&workers) {
-		return Err("Use at most one worker per logical CPU.".into());
-	}
-
-	let end = Instant::now() + Duration::from_secs(110);
-
-	for seed in 1..=workers {
-		Builder::new().name("benchmark-load".into()).spawn(move || {
-			let mut value = seed;
-
-			while Instant::now() < end {
-				for _ in 0..120_000 {
-					value = value.wrapping_mul(9_301).wrapping_add(49_297 + (value >> 16));
-				}
-
-				hint::black_box(value);
-			}
-		})?;
-	}
-
-	Ok(())
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
-	let (home, profile, listener) = workspace().await?;
-
-	if env::args().any(|arg| arg == "--benchmark")
-		&& let Ok(value) = env::var("DECODEX_BENCHMARK_WORKERS")
-	{
-		load_cpu(value.parse()?)?;
-	}
-
-	println!("DECODEX_CLIENT_PROFILE={}", DecodexRoot::from_home(home.path())?.as_path().display());
-	tokio::select! {
-		done = tokio::signal::ctrl_c() => Ok(done?),
-		result = listen(&home, profile, listener) => result,
-	}
-}
-
-async fn workspace() -> Result<(TempDir, ClientProfile, LocalTransportListener)> {
-	let home = TempDir::new_in("/private/tmp")?;
-	let root = DecodexRoot::from_home(home.path())?;
-	DecodexClientConfig::load_or_initialize_local(&root.paths())?;
-	let uid = fs::metadata(home.path())?.uid();
-	let authority =
-		LocalTransportAuthority::new(root.paths(), LocalTrustPolicy::SameUid, Some(uid))?;
-	let listener = authority.bind().await?;
-	let profile = ClientProfile::load(root.as_path(), None)?;
-	Ok((home, profile, listener))
-}
-
-async fn listen(
-	home: &TempDir,
-	profile: ClientProfile,
-	listener: LocalTransportListener,
-) -> Result<()> {
-	let project = home.path().join("Field Notes");
-	fs::create_dir(&project)?;
-	let mut workspace = Workspace::new(project.display().to_string());
-	if std::env::args().any(|arg| arg == "--reports") {
-		let report = project.join("Tide observations.md");
-		let log = project.join("Readings.txt");
-		let absent = project.join("Next visit.md");
-		fs::write(
-			&report,
-			"# Tide observations\n\n## East pier\n\nThe team photographed the gauge at **09:20**. All heights use the chart datum.\n\n- Measured height 1.4 m\n- Forecast height 1.3 m\n\n## Next visit\n\nUse the same reference point and record the time zone in the field notebook.",
-		)?;
-		fs::write(
-			&log,
-			"Station A1\n09:20    1.4 m\n09:50    1.5 m\n\n# Keep this line as plain text.",
-		)?;
-		let link = |p: &std::path::Path| p.to_string_lossy().replace(' ', "%20");
-		workspace.threads.get_mut("tides").expect("field notebook").extend(exchange(
-			"reports",
-			"Where are the field notes?",
-			&format!(
-				"[Tide observations]({})\n\n[Raw readings]({})\n\n[Next visit]({})",
-				link(&report),
-				link(&log),
-				link(&absent)
-			),
-		));
-	}
-	if std::env::args().any(|a| a == "--team" || a == "--attention") {
-		workspace.add_team();
-	}
-	if std::env::args().any(|a| a == "--attention") {
-		workspace
-			.add_attention(
-				home,
-				std::env::args().any(|a| a == "--plans"),
-				std::env::args().any(|a| a == "--methods"),
-			)
-			.await?;
-	}
-	if std::env::args().any(|s| s == "--catalog") {
-		workspace.add_catalog();
-	}
-	if std::env::args().any(|s| s == "--accounts") {
-		workspace.accounts = accounts::Fixture::sample();
-	}
-	serve_workspace(profile, listener, workspace).await
-}
-
-async fn serve_workspace(
-	profile: ClientProfile,
-	mut listener: LocalTransportListener,
-	workspace: Workspace,
-) -> Result<()> {
-	let state = Arc::new(Mutex::new(workspace));
-	loop {
-		let stream = match listener.accept().await {
-			Ok(stream) => stream,
-			Err(err) if !err.invalidates_listener() => continue,
-			Err(err) => return Err(err.into()),
-		};
-		let state = Arc::clone(&state);
-		let id = profile.expected_server_id().clone();
-		tokio::spawn(async move {
-			let _ = serve(stream, id, state).await;
-		});
-	}
-}
-
-async fn write(socket: &mut Socket, message: ServerMessage) -> Result<()> {
-	socket.send(Message::Text(serde_json::to_string(&message)?.into())).await?;
-	Ok(())
-}
-
-async fn wait_for_update(state: &Mutex<Workspace>, payload: &QueryPayload) {
-	if matches!(payload, QueryPayload::WaitForAgentOutput { after_revision: Some(_), .. }) {
-		tokio::time::sleep(Duration::from_secs(2)).await;
-	}
-	if let QueryPayload::WaitForAccountObservation { after_generation, .. } = payload {
-		for _ in 0..80 {
-			if state.lock().await.accounts.observe() != *after_generation {
-				break;
-			}
-			tokio::time::sleep(Duration::from_millis(250)).await;
-		}
-	}
-}
-
-async fn welcome(socket: &mut Socket, id: &ServerId) -> Result<bool> {
-	let Some(frame) = socket.next().await else { return Ok(false) };
-	let ClientMessage::Hello(hello) = serde_json::from_str(frame?.to_text()?)? else {
-		return Ok(false);
-	};
-	if hello.version != CURRENT_VERSION || hello.expected_server_id.as_ref() != Some(id) {
-		return Ok(false);
-	}
-	write(
-		socket,
-		ServerMessage::Welcome(ServerWelcome {
-			version: CURRENT_VERSION,
-			server_id: id.clone(),
-			instance_id: Some(ServerInstanceId::new("example").expect("example instance")),
-			cursor: Cursor(0),
-			reconnect: ReconnectMode::Snapshot,
-		}),
-	)
-	.await?;
-	write(
-		socket,
-		ServerMessage::Snapshot(SnapshotEnvelope {
-			version: CURRENT_VERSION,
-			server_id: id.clone(),
-			cursor: Cursor(0),
-			items: vec![],
-		}),
-	)
-	.await?;
-	Ok(true)
-}
-
-async fn serve(
-	stream: LocalTransportStream,
-	id: ServerId,
-	state: Arc<Mutex<Workspace>>,
-) -> Result<()> {
-	let mut socket = tokio_tungstenite::accept_async(stream).await?;
-	if !welcome(&mut socket, &id).await? {
-		return Ok(());
-	}
-	while let Some(frame) = socket.next().await {
-		let frame = frame?;
-		if frame.is_close() {
-			socket.flush().await?;
-			break;
-		}
-		if !frame.is_text() {
-			continue;
-		}
-		match serde_json::from_str(frame.to_text()?)? {
-			ClientMessage::Query(query) => {
-				wait_for_update(&state, &query.payload).await;
-
-				let Some(payload) = state.lock().await.route(&id, query.payload).await else {
-					if env::args().any(|s| s == "--benchmark") {
-						println!("Unhandled benchmark query {}", query.query_id.as_str());
-					}
-
-					break;
-				};
-				write(
-					&mut socket,
-					ServerMessage::QueryResult(QueryResultEnvelope {
-						version: CURRENT_VERSION,
-						server_id: id.clone(),
-						query_id: query.query_id,
-						payload,
-					}),
-				)
-				.await?;
-			},
-			ClientMessage::Command(command) => {
-				let mut refused = false;
-				let accepted = {
-					let mut guard = state.lock().await;
-					let input = matches!(&command.payload, CommandPayload::Agent { action } if matches!(action.as_ref(),
-						AgentActionDto::NewConversation { .. } | AgentActionDto::SendConfigured { .. }));
-					if input && std::mem::take(&mut guard.refuse) {
-						refused = true;
-						None
-					} else if input && std::mem::take(&mut guard.defer) {
-						guard.delayed = Some((
-							command.idempotency_key.as_str().to_owned(),
-							command.payload,
-							false,
-						));
-						return Ok(());
-					} else {
-						match command.payload {
-							CommandPayload::Agent { action }
-								if matches!(&*action, AgentActionDto::ManageWork { .. }) =>
-								guard
-									.manage(*action, command.idempotency_key.as_str())
-									.await
-									.map(|work_id| ResultPayload::AgentAccepted { work_id }),
-							agent @ CommandPayload::Agent { .. } => guard
-								.send(agent, command.idempotency_key.as_str())
-								.map(|work_id| ResultPayload::AgentAccepted { work_id }),
-							other => guard.accounts.accept(
-								other,
-								command.idempotency_key.clone(),
-								command.expected_revision,
-							),
-						}
-					}
-				};
-				write(
-					&mut socket,
-					ServerMessage::CommandReceipt(CommandReceipt {
-						version: CURRENT_VERSION,
-						server_id: id.clone(),
-						client_command_id: command.client_command_id.clone(),
-						idempotency_key: command.idempotency_key.clone(),
-						original_client_command_id: command.client_command_id.clone(),
-						disposition: if accepted.is_some() {
-							ReceiptDisposition::Executed
-						} else {
-							ReceiptDisposition::Refused
-						},
-					}),
-				)
-				.await?;
-				write(
-					&mut socket,
-					ServerMessage::CommandResult(CommandResultEnvelope {
-						version: CURRENT_VERSION,
-						server_id: id.clone(),
-						client_command_id: command.client_command_id,
-						idempotency_key: command.idempotency_key,
-						outcome: if accepted.is_some() {
-							CommandOutcome::Succeeded
-						} else {
-							CommandOutcome::Rejected
-						},
-						entity_revision: accepted.as_ref().map(|p| match p {
-							ResultPayload::DesktopSettingsChanged { settings } => settings.revision,
-							ResultPayload::AccountRoutingChanged { routing } => routing.revision,
-							_ => EntityRevision(1),
-						}),
-						error: accepted.is_none().then(|| CommandError::ApplicationUnavailable {
-							message: WireText::new(if refused {
-								"The local service was busy. Try again."
-							} else {
-								"This example only supports text messages in idle chats."
-							})
-							.expect("example error"),
-						}),
-						payload: accepted,
-					}),
-				)
-				.await?;
-			},
-			_ => break,
-		}
-	}
-	Ok(())
-}
-
-fn now() -> i64 {
-	SystemTime::now().duration_since(UNIX_EPOCH).expect("current time").as_micros() as i64
-}
+type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
 const SAMPLE_MODEL: &str = "gpt-5.4";
 
-fn models() -> Vec<AgentModelDto> {
-	[(SAMPLE_MODEL, "GPT-5.4"), ("gpt-5.4-mini", "GPT-5.4 mini")]
-		.into_iter()
-		.map(|(id, label)| AgentModelDto {
-			model: ConversationModel::new(id).expect("sample model"),
-			name: label.into(),
-			efforts: vec![Effort::Low, Effort::Medium, Effort::High],
-			default_effort: Some(Effort::Medium),
-			supports_fast: false,
-			service_tiers: vec![],
-			default_service_tier: None,
-			available_cyber_programs: None,
-			specialty: None,
-			supports_images: false,
-			availability: None,
-			upgrade: None,
-		})
-		.collect()
-}
-
-fn sample_resources() -> HashMap<String, Vec<decodex_protocol::AgentResourceDto>> {
-	if !std::env::args().any(|arg| arg == "--fleet") {
-		return HashMap::new();
-	}
-	["stations", "tides"]
-		.into_iter()
-		.map(|id| {
-			(
-				id.to_owned(),
-				vec![decodex_protocol::AgentResourceDto {
-					id: format!("table-{id}"),
-					attachment_type: "table".into(),
-					identity_key: "chart".into(),
-					payload_json: r#"{"title":"Station readings"}"#.into(),
-					payload_omitted: false,
-					created_at: 1700000000,
-				}],
-			)
-		})
-		.collect()
-}
-
-fn chat(id: &str, title: &str, micros: i64, live: bool) -> AgentWorkItemDto {
-	AgentWorkItemDto {
-		id: id.into(),
-		parent_goal_id: None,
-		kind: AgentWorkKindDto::Goal,
-		title: title.into(),
-		codex_thread_id: Some(format!("{id}-thread")),
-		active_turn_id: live.then(|| "turn-live".into()),
-		status: AgentWorkStatusDto::Open,
-		dispatch_state: if live {
-			AgentDispatchStateDto::Running
-		} else {
-			AgentDispatchStateDto::Idle
-		},
-		next_check_at_micros: None,
-		created_at_micros: micros,
-		updated_at_micros: micros,
-	}
-}
-
-fn item(turn: &str, kind: &str, text: &str) -> AgentTimelineContent {
-	AgentTimelineContent::Item {
-		answers: vec![],
-		collaboration: None,
-		turn_id: turn.into(),
-		item_id: format!("{turn}-{kind}"),
-		kind: kind.into(),
-		phase: (kind == "agentMessage").then(|| "final_answer".into()),
-		text: text.into(),
-		truncated: false,
-		activity: None,
-		attachments: vec![],
-	}
-}
-
-fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> {
-	vec![
-		item(turn, "userMessage", prompt),
-		item(turn, "agentMessage", reply),
-		AgentTimelineContent::TurnBoundary {
-			turn_id: turn.into(),
-			completed: true,
-			status: Some("completed".into()),
-			started_at_micros: None,
-			completed_at_micros: None,
-			duration_ms: Some(3248),
-			usage_summary: None,
-			work_links: Vec::new(),
-			unfinished: Vec::new(),
-			usage: None,
-			timing: None,
-			error: None,
-		},
-	]
-}
-
 struct Workspace {
-	work: Option<decodex_database::SqliteStore>,
+	work: Option<SqliteStore>,
 	question: Option<decodex_protocol::AgentAsyncQuestionDto>,
 	expired: Option<String>,
 	refuse: bool,
@@ -499,7 +110,6 @@ struct Workspace {
 	snapshot: AgentSnapshotDto,
 	threads: HashMap<String, Vec<AgentTimelineContent>>,
 }
-
 impl Workspace {
 	fn field_notes(directory: String, time: i64) -> AgentSnapshotDto {
 		AgentSnapshotDto {
@@ -551,7 +161,8 @@ impl Workspace {
 			### A worked example\n\n\
 			If high tide reaches 3.2 m and low tide falls to 0.8 m, the tidal range is **2.4 m**.",
 		);
-		if std::env::args().any(|s| s == "--long") {
+
+		if env::args().any(|s| s == "--long") {
 			let prompts = if benchmark { 100 } else { 10 };
 
 			for (i,(question,answer)) in [
@@ -569,20 +180,23 @@ impl Workspace {
                 saved.extend(exchange(&format!("entry-{i}"),question,answer));
             }
 		}
-		if std::env::args().any(|s| s == "--metrics") {
+		if env::args().any(|s| s == "--metrics") {
 			steps::metrics(&mut saved, time);
 		}
+
 		let mut live = exchange(
 			"turn-2",
 			"Where should I start a walking tour of Lisbon?",
 			"Start at **Praça do Comércio**. The square opens onto the river, \
 			and the arch on its north side leads straight into Baixa.",
 		);
+
 		live.push(item("turn-live", "userMessage", "Add a short detour for a view of the city."));
-		if std::env::args().any(|s| s == "--exchanges") && std::env::args().any(|s| s == "--team") {
+
+		if env::args().any(|s| s == "--exchanges") && env::args().any(|s| s == "--team") {
 			live.extend(steps::exchanges());
 		}
-		if std::env::args().any(|s| s == "--steps") {
+		if env::args().any(|s| s == "--steps") {
 			saved.splice(
 				1..1,
 				steps::sample(
@@ -599,32 +213,33 @@ impl Workspace {
 				"I checked the route and the hilltop viewpoints within walking distance.",
 			));
 		}
+
 		Self {
 			work: None,
 			expired: None,
-			question: std::env::args().any(|s| s == "--question" || s == "--attention").then(
-				|| decodex_protocol::AgentAsyncQuestionDto {
+			question: env::args().any(|s| s == "--question" || s == "--attention").then(|| {
+				decodex_protocol::AgentAsyncQuestionDto {
 					arrived_live: true,
 					id: decodex_protocol::agent_async_question_id("station", 0),
 					title: "Which station should we check on Friday?".into(),
 					options: vec!["East pier".into(), "Harbor entrance".into()],
-				},
-			),
-			refuse: std::env::args().any(|arg| arg == "--refuse-once"),
-			defer: std::env::args().any(|arg| arg == "--late-receipt"),
+				}
+			}),
+			refuse: env::args().any(|arg| arg == "--refuse-once"),
+			defer: env::args().any(|arg| arg == "--late-receipt"),
 			delayed: None,
 			accounts: accounts::Fixture::default(),
 			editing: history::Fixture::default(),
 			reviews: reviews::Fixture::default(),
-			native_ready: !std::env::args().any(|s| s == "--native-resume"),
+			native_ready: !env::args().any(|s| s == "--native-resume"),
 			resources: sample_resources(),
 			snapshot,
-			recovery: if std::env::args().any(|arg| arg == "--recovery") {
+			recovery: if env::args().any(|arg| arg == "--recovery") {
 				recovery::Recovery::sample()
 			} else {
 				recovery::Recovery::default()
 			},
-			samples: (benchmark || std::env::args().any(|arg| arg == "--suggestions"))
+			samples: (benchmark || env::args().any(|arg| arg == "--suggestions"))
 				.then(HashMap::new),
 			threads: HashMap::from([("tides".into(), saved), ("lisbon".into(), live)]),
 		}
@@ -632,6 +247,7 @@ impl Workspace {
 
 	fn add_catalog(&mut self) {
 		let time = self.snapshot.work_items[0].created_at_micros;
+
 		for (id, title, summary) in [
 			(
 				"shores",
@@ -648,7 +264,8 @@ impl Workspace {
 			self.snapshot.archived_work_ids.insert(id.into());
 			self.threads.insert(id.into(), exchange("archived", title, summary));
 		}
-		self.snapshot.agents.push(decodex_protocol::work::Agent {
+
+		self.snapshot.agents.push(Agent {
 			id: "tides".into(),
 			name: "Field Notes".into(),
 			native_thread_id: Some("tides-thread".into()),
@@ -666,34 +283,34 @@ impl Workspace {
 				interval_seconds: Some(86_400),
 			}],
 		});
+
 		assert!(self.snapshot.is_valid());
 	}
 
 	fn recorded(
 		&self,
-		filter: Option<decodex_protocol::AgentAutomationSchedule>,
+		filter: Option<AgentAutomationSchedule>,
 		before: Option<i64>,
 	) -> Option<QueryResultPayload> {
-		use decodex_protocol::{
-			AgentAutomationHistoryResult, AgentAutomationRun, AgentAutomationRunStatus as Status,
-			AgentScheduledFollowupOccurrence as Receipt, AgentScheduledFollowupOrigin,
-		};
 		let mut runs = Vec::new();
 		let mut next_before = None;
-		if std::env::args().any(|s| s == "--catalog") {
+
+		if env::args().any(|s| s == "--catalog") {
 			let time = self.snapshot.work_items[0].created_at_micros;
+
 			for (id, task, status) in [
-				(8, "tide-summary", Status::Completed),
-				(7, "station-review", Status::Failed),
-				(6, "tide-summary", Status::Completed),
-				(5, "field-visit", Status::Interrupted),
-				(4, "tide-summary", Status::Completed),
-				(3, "station-review", Status::Completed),
-				(2, "tide-summary", Status::Completed),
+				(8, "tide-summary", AgentAutomationRunStatus::Completed),
+				(7, "station-review", AgentAutomationRunStatus::Failed),
+				(6, "tide-summary", AgentAutomationRunStatus::Completed),
+				(5, "field-visit", AgentAutomationRunStatus::Interrupted),
+				(4, "tide-summary", AgentAutomationRunStatus::Completed),
+				(3, "station-review", AgentAutomationRunStatus::Completed),
+				(2, "tide-summary", AgentAutomationRunStatus::Completed),
 			] {
 				let origin =
 					AgentScheduledFollowupOrigin::Agent { owner_id: EntityId::new("tides").ok()? };
-				let task_id = Some(decodex_protocol::WireText::new(task).ok()?);
+				let task_id = Some(WireText::new(task).ok()?);
+
 				if before.is_some_and(|bound| id >= bound)
 					|| filter.as_ref().is_some_and(|s| s.task_id != task_id || s.origin != origin)
 				{
@@ -702,21 +319,23 @@ impl Workspace {
 				if runs.len() == 3 {
 					next_before =
 						runs.last().map(|r: &AgentAutomationRun| r.occurrence.occurrence_id);
+
 					break;
 				}
+
 				runs.push(AgentAutomationRun {
 					work_id: EntityId::new("tides").ok()?,
 					thread_id: EntityId::new("tides-thread").ok()?,
 					turn_id: EntityId::new("turn-1").ok()?,
 					status,
-					occurrence: Receipt {
+					occurrence: AgentScheduledFollowupOccurrence {
 						occurrence_id: id,
 						origin,
 						task_id,
 						due_at_micros: time - (8 - id) * 43_200_000_000,
-						interval_seconds: Some(86400),
+						interval_seconds: Some(86_400),
 						instruction: Some(
-							decodex_protocol::WireText::new(match task {
+							WireText::new(match task {
 								"tide-summary" =>
 									"Compare the latest tide observations and update the field notebook.",
 								"station-review" => "Check whether the station reports local time.",
@@ -729,6 +348,7 @@ impl Workspace {
 				})
 			}
 		}
+
 		Some(QueryResultPayload::AgentAutomationHistory(AgentAutomationHistoryResult::Available {
 			runs,
 			next_before,
@@ -741,11 +361,16 @@ impl Workspace {
 			"Check the approach on foot.",
 			"The lane climbs steeply. I am checking the ramp.",
 		);
+
 		self.threads.insert("viewpoint".into(), viewpoint);
+
 		let s = &mut self.snapshot;
 		let project = &mut s.projects[0];
+
 		project.lead_agent_id = Some("tides".into());
+
 		let start = s.work_items[0].created_at_micros;
+
 		for (id, title, assignment, reply, active) in [
 			(
 				"stations",
@@ -770,30 +395,38 @@ impl Workspace {
 			),
 		] {
 			let mut row = chat(id, title, start, active);
+
 			row.parent_goal_id = Some("tides".into());
 			row.kind = AgentWorkKindDto::Task;
+
 			project.agent_ids.push(id.into());
 			s.assignment_previews.insert(format!("{id}-thread"), assignment.into());
 			s.work_items.push(row);
 			self.threads.insert(id.into(), exchange("first", assignment, reply));
 		}
-		if std::env::args().any(|arg| arg == "--fleet") {
+
+		if env::args().any(|arg| arg == "--fleet") {
 			for n in 1..=30 {
 				let id = format!("observation-{n}");
 				let title = format!("Field observation {n}");
 				let mut task = chat(&id, &title, start, false);
+
 				task.parent_goal_id = Some(["stations", "examples", "proof"][n % 3].into());
 				task.kind = AgentWorkKindDto::Task;
+
 				project.agent_ids.push(id.clone());
 				s.work_items.push(task);
 				self.threads.insert(id, exchange("visit", &title, "Added to the field notebook."));
 			}
 		}
+
 		for (i, row) in s.work_items.iter().enumerate() {
 			s.agent_slots.insert(row.id.clone(), (i + 1) as u32);
 		}
+
 		s.agent_slots
 			.insert("native:lisbon:viewpoint-thread".into(), (s.work_items.len() + 1) as u32);
+
 		assert!(s.is_valid());
 	}
 
@@ -805,8 +438,9 @@ impl Workspace {
 		};
 		let items = self.threads.get(key)?.clone();
 		let measured = matches!(key, "stations" | "examples");
-		let scale = std::env::args().any(|s| s == "--metrics").then(|| {
+		let scale = env::args().any(|s| s == "--metrics").then(|| {
 			let slot = if key == "viewpoint" { "native:lisbon:viewpoint-thread" } else { key };
+
 			u64::from(self.snapshot.agent_slots.get(slot).copied().unwrap_or(1))
 		});
 		let account_id = EntityId::new("example").expect("synthetic owner");
@@ -818,7 +452,7 @@ impl Workspace {
 				thread_id,
 				items,
 				observed_activities: vec![],
-				scheduled_followup_turns: if std::env::args().any(|s| s == "--scheduled") {
+				scheduled_followup_turns: if env::args().any(|s| s == "--scheduled") {
 					["turn-1".into()].into()
 				} else {
 					Default::default()
@@ -839,22 +473,20 @@ impl Workspace {
 					observed_activities: vec![],
 					source_threads: Default::default(),
 					thread_token_total: scale.map(|v| v * 525),
-					thread_token_breakdown: scale.map(|v| {
-						decodex_protocol::AgentThreadTokenBreakdown {
-							input_tokens: v * 500,
-							cached_input_tokens: v * 300,
-							output_tokens: v * 25,
-							reasoning_output_tokens: v * 10,
-						}
+					thread_token_breakdown: scale.map(|v| AgentThreadTokenBreakdown {
+						input_tokens: v * 500,
+						cached_input_tokens: v * 300,
+						output_tokens: v * 25,
+						reasoning_output_tokens: v * 10,
 					}),
 					thread_metrics: scale.map(|n| {
-						Box::new(decodex_protocol::AgentThreadMetrics {
-							completed_ms: Some((n + 1) * 1480),
-							rate: measured.then_some(decodex_protocol::AgentOutputRate {
+						Box::new(AgentThreadMetrics {
+							completed_ms: Some((n + 1) * 1_480),
+							rate: measured.then_some(AgentOutputRate {
 								estimated: true,
 								active: false,
 								output_tokens: n * 25,
-								duration_ms: 2000,
+								duration_ms: 2_000,
 								started_at_ms: 1_800_000_000_000,
 								completed_at_ms: Some(1_800_000_002_000),
 							}),
@@ -874,11 +506,12 @@ impl Workspace {
 
 	fn query(&mut self, server_id: &ServerId, payload: QueryPayload) -> Option<QueryResultPayload> {
 		if matches!(&payload, QueryPayload::GetAgentHistory { work_id, .. } if work_id.as_str() == "lisbon")
-			&& std::env::args().any(|s| s == "--expire-question")
+			&& env::args().any(|s| s == "--expire-question")
 			&& let Some(question) = self.question.take()
 		{
 			self.expired = Some(question.id);
 		}
+
 		Some(match payload {
 			QueryPayload::GetAgentMessageReceipt { work_id, key } => {
 				let (expected, command, seen) = self.delayed.as_mut()?;
@@ -888,15 +521,15 @@ impl Workspace {
 					| AgentActionDto::SendConfigured { root_id: work_id, .. } => work_id,
 					_ => return None,
 				};
-				let received = if key.as_str() == expected
-					&& target == &work_id
-					&& std::mem::replace(seen, true)
-				{
-					let (id, command, _) = self.delayed.take()?;
-					self.send(command, &id).is_some()
-				} else {
-					false
-				};
+				let received =
+					if key.as_str() == expected && target == &work_id && mem::replace(seen, true) {
+						let (id, command, _) = self.delayed.take()?;
+
+						self.send(command, &id).is_some()
+					} else {
+						false
+					};
+
 				QueryResultPayload::AgentMessageReceived(received)
 			},
 			QueryPayload::GetDoctorStatus => QueryResultPayload::DoctorStatus(
@@ -912,6 +545,7 @@ impl Workspace {
 								| DoctorComponent::ServerIdentity => DoctorStatus::Ready,
 								_ => DoctorStatus::Unknown(DoctorIssue::NotProbed),
 							};
+
 							DoctorCheck::new(kind, status)
 						})
 						.collect(),
@@ -919,11 +553,10 @@ impl Workspace {
 				.ok()?,
 			),
 
-			QueryPayload::GetAgentResources { work_id } => QueryResultPayload::AgentResources(
-				decodex_protocol::AgentResourcesResult::Available {
+			QueryPayload::GetAgentResources { work_id } =>
+				QueryResultPayload::AgentResources(AgentResourcesResult::Available {
 					resources: self.resources.get(work_id.as_str()).cloned().unwrap_or_default(),
-				},
-			),
+				}),
 			QueryPayload::GetResourceOwners { request } => {
 				let owners = self
 					.snapshot
@@ -939,7 +572,7 @@ impl Workspace {
 							})
 					})
 					.filter_map(|w| {
-						Some(decodex_protocol::ResourceOwner {
+						Some(ResourceOwner {
 							thread_id: WireText::new(w.codex_thread_id.as_ref()?).ok()?,
 							archived: false,
 							work_id: EntityId::new(w.id.clone()).ok(),
@@ -948,14 +581,13 @@ impl Workspace {
 						})
 					})
 					.collect();
-				QueryResultPayload::ResourceOwners(
-					decodex_protocol::ResourceOwnersResult::Available {
-						request,
-						source: EntityId::new("example").ok()?,
-						owners,
-						next_cursor: None,
-					},
-				)
+
+				QueryResultPayload::ResourceOwners(ResourceOwnersResult::Available {
+					request,
+					source: EntityId::new("example").ok()?,
+					owners,
+					next_cursor: None,
+				})
 			},
 			QueryPayload::GetAgentSample { work_id } => QueryResultPayload::AgentSample(
 				self.samples
@@ -969,15 +601,17 @@ impl Workspace {
 			QueryPayload::ListWork(_) => QueryResultPayload::WorkPage(Some(Default::default())),
 			QueryPayload::GetAgentArchiveCatalog | QueryPayload::GetAgentSnapshot => {
 				let mut snapshot = self.snapshot.clone();
+
 				if let Some(question) = &self.question {
 					snapshot.pending_questions.insert(
 						"tides".into(),
-						decodex_protocol::AgentQuestionTargetDto {
+						AgentQuestionTargetDto {
 							id: question.id.clone(),
 							arrived_live: question.arrived_live,
 						},
 					);
 				}
+
 				QueryResultPayload::AgentSnapshot(AgentSnapshotResult::Available(Box::new(
 					snapshot,
 				)))
@@ -997,9 +631,6 @@ impl Workspace {
 					&& thread_id.as_str() == "tides-thread"
 					&& turn_id.as_str() == "turn-1" =>
 			{
-				use decodex_protocol::{
-					AgentAutomationHistoryResult, AgentScheduledFollowupResult,
-				};
 				let QueryResultPayload::AgentAutomationHistory(
 					AgentAutomationHistoryResult::Available { runs, .. },
 				) = self.recorded(None, None)?
@@ -1010,8 +641,10 @@ impl Workspace {
 					runs.into_iter().rev().map(|r| r.occurrence).find(|v| {
 						v.occurrence_id >= 7 && v.occurrence_id > after.unwrap_or_default()
 					});
+
 				QueryResultPayload::AgentScheduledFollowup(if let Some(item) = page {
 					let next_after = (item.occurrence_id == 7).then_some(7);
+
 					AgentScheduledFollowupResult::Available {
 						work_id,
 						thread_id,
@@ -1029,14 +662,13 @@ impl Workspace {
 				return self.recorded(Some(schedule), before),
 			request @ (QueryPayload::GetAgentGuardianReviews { .. }
 			| QueryPayload::GetAgentGuardianDetail { .. }) => return self.reviews.query(request),
-			QueryPayload::GetAgentDeliveries { .. } => QueryResultPayload::AgentDeliveries(
-				decodex_protocol::AgentDeliveriesResult::Available {
+			QueryPayload::GetAgentDeliveries { .. } =>
+				QueryResultPayload::AgentDeliveries(AgentDeliveriesResult::Available {
 					entries: vec![],
 					extent: None,
-				},
-			),
-			QueryPayload::GetAgentExchanges { .. } => QueryResultPayload::AgentExchanges(
-				decodex_protocol::AgentExchangesResult::Available {
+				}),
+			QueryPayload::GetAgentExchanges { .. } =>
+				QueryResultPayload::AgentExchanges(AgentExchangesResult::Available {
 					source: EntityId::new("example").ok()?,
 					entries: vec![],
 					questions: self
@@ -1044,8 +676,9 @@ impl Workspace {
 						.iter()
 						.map(|q| {
 							let mut question = q.clone();
+
 							question.options.clear();
-							decodex_protocol::AgentExchangeQuestionDto {
+							AgentExchangeQuestionDto {
 								work_id: "tides".into(),
 								thread_id: "tides-thread".into(),
 								turn_id: "turn-1".into(),
@@ -1058,10 +691,9 @@ impl Workspace {
 						.collect(),
 					questions_truncated: false,
 					next_before: None,
-				},
-			),
+				}),
 			QueryPayload::GetNativeBoard { root, after, .. } =>
-				QueryResultPayload::NativeBoard(Some(decodex_protocol::NativeBoardPage {
+				QueryResultPayload::NativeBoard(Some(NativeBoardPage {
 					root: root.as_str().into(),
 					after,
 					more: false,
@@ -1071,19 +703,17 @@ impl Workspace {
 				if work_id.as_str() == "lisbon"
 					&& thread_id.as_str() == "viewpoint-thread"
 					&& self.threads.contains_key("viewpoint") =>
-				QueryResultPayload::NativeAgents(
-					decodex_protocol::NativeAgentsResult::Conversation {
-						thread_id: thread_id.as_str().into(),
-						model: Some(SAMPLE_MODEL.into()),
-						reasoning_effort: Some("low".into()),
-						can_input: self
-							.native_ready
-							.then(|| !std::env::args().any(|s| s == "--parent-managed")),
-						active_turn: Some("ramp".into()),
-						permission_mode: None,
-						service_tier: None,
-					},
-				),
+				QueryResultPayload::NativeAgents(NativeAgentsResult::Conversation {
+					thread_id: thread_id.as_str().into(),
+					model: Some(SAMPLE_MODEL.into()),
+					reasoning_effort: Some("low".into()),
+					can_input: self
+						.native_ready
+						.then(|| !env::args().any(|s| s == "--parent-managed")),
+					active_turn: Some("ramp".into()),
+					permission_mode: None,
+					service_tier: None,
+				}),
 			QueryPayload::GetNativeAgents { work_id, thread_id: None, .. } => {
 				let agents =
 					if work_id.as_str() == "lisbon" && self.threads.contains_key("examples") {
@@ -1099,7 +729,8 @@ impl Workspace {
 					} else {
 						vec![]
 					};
-				QueryResultPayload::NativeAgents(decodex_protocol::NativeAgentsResult::Available {
+
+				QueryResultPayload::NativeAgents(NativeAgentsResult::Available {
 					agents,
 					next_cursor: None,
 				})
@@ -1122,6 +753,7 @@ impl Workspace {
 				let owner =
 					self.snapshot.work_items.iter().find(|w| w.id == request.work_id.as_str())?;
 				let items = self.threads.get(request.work_id.as_str())?;
+
 				QueryResultPayload::ItemContext(steps::context(
 					owner.codex_thread_id.as_deref()?,
 					items,
@@ -1138,6 +770,7 @@ impl Workspace {
 				if self.threads.contains_key(work_id.as_str()) =>
 			{
 				let tides = work_id.as_str() == "tides";
+
 				QueryResultPayload::AgentHistory(AgentHistoryResult::Available {
 					missing_folder: None,
 					questions: self.question.iter().filter(|_| tides).cloned().collect(),
@@ -1171,6 +804,7 @@ impl Workspace {
 				let messages = if work_id.as_str() == "lisbon" {
 					let text = "From the square, walk east toward the **Miradouro de Santa Luzia**. \
 						The terrace looks across the red roofs of Alfama to the Tagus.";
+
 					vec![AgentLiveMessageDto {
 						turn_id: "turn-live".into(),
 						item_id: "live".into(),
@@ -1181,6 +815,7 @@ impl Workspace {
 				} else {
 					vec![]
 				};
+
 				QueryResultPayload::AgentOutput(AgentOutputResult::Available {
 					revision: 1,
 					work_id,
@@ -1194,14 +829,13 @@ impl Workspace {
 					});
 				let entries: Vec<_> = items.next().cloned().into_iter().collect();
 				let next_after = items.next().and_then(|_| entries.first().map(|e| e.id));
-				QueryResultPayload::AgentInputReceipts(
-					decodex_protocol::AgentInputReceiptsResult::Available {
-						work_id,
-						entries,
-						next_after,
-						shortened: false,
-					},
-				)
+
+				QueryResultPayload::AgentInputReceipts(AgentInputReceiptsResult::Available {
+					work_id,
+					entries,
+					next_after,
+					shortened: false,
+				})
 			},
 			payload => return self.catalog_query(payload),
 		})
@@ -1214,15 +848,15 @@ impl Workspace {
 		work: &str,
 		thread: EntityId,
 		term: &str,
-		options: decodex_protocol::ConversationSearchOptions,
+		options: ConversationSearchOptions,
 		cursor: Option<WireText>,
-	) -> Option<decodex_protocol::ConversationMatches> {
-		use decodex_protocol::{ConversationMatch, ConversationMatches, ConversationSearchMatcher};
-
+	) -> Option<ConversationMatches> {
 		let owner = self.snapshot.work_items.iter().find(|w| w.id == work)?;
+
 		if owner.codex_thread_id.as_deref() != Some(thread.as_str()) || term.trim().is_empty() {
 			return None;
 		}
+
 		let start = cursor.map(|c| c.as_str().parse::<usize>()).transpose().ok()?.unwrap_or(0);
 		let matcher = ConversationSearchMatcher::new(term, options);
 		let mut matches = self
@@ -1234,15 +868,18 @@ impl Workspace {
 				else {
 					return None;
 				};
+
 				if kind != "userMessage"
 					&& !(kind == "agentMessage"
 						&& matches!(phase.as_deref(), Some("final_answer" | "partial_answer")))
 				{
 					return None;
 				}
+
 				let range = matcher.find(text)?;
 				let left = text.ceil_char_boundary(range.start.saturating_sub(48));
 				let right = text.floor_char_boundary((range.end + 96).min(text.len()));
+
 				Some(ConversationMatch {
 					thread_id: thread.clone(),
 					turn_id: WireText::new(turn_id).ok()?,
@@ -1254,6 +891,7 @@ impl Workspace {
 		let data = matches.by_ref().take(20).collect::<Vec<_>>();
 		let next_cursor =
 			matches.next().and_then(|_| WireText::new((start + data.len()).to_string()).ok());
+
 		Some(ConversationMatches { data, next_cursor })
 	}
 
@@ -1262,7 +900,8 @@ impl Workspace {
 			QueryPayload::ListNativeThreads { search, .. } => {
 				let filter = search.map(|q| q.as_str().to_lowercase()).unwrap_or_default();
 				let mut threads = Vec::new();
-				if std::env::args().any(|s| s == "--catalog") {
+
+				if env::args().any(|s| s == "--catalog") {
 					for (index, (id, title, subtitle)) in [
 						(
 							"notes",
@@ -1286,19 +925,21 @@ impl Workspace {
 						if !title.to_lowercase().contains(&filter) {
 							continue;
 						}
-						threads.push(decodex_protocol::NativeThreadCandidate {
+
+						threads.push(NativeThreadCandidate {
 							thread_id: format!("example-{id}"),
 							title: title.into(),
 							preview: Some(subtitle.into()),
 							updated_at_micros: self.snapshot.work_items[0].created_at_micros
 								- (index as i64 + 1) * 3_600_000_000,
-							project: (index != 2).then(|| decodex_protocol::NativeThreadProject {
+							project: (index != 2).then(|| NativeThreadProject {
 								id: "notes".into(),
 								name: "Coastal notes".into(),
 							}),
 						})
 					}
 				}
+
 				QueryResultPayload::NativeThreads(Some(NativeThreadPage {
 					threads,
 					next_cursor: None,
@@ -1322,7 +963,7 @@ impl Workspace {
 					models: models(),
 					defaults: Some(Box::new(InitialModelDefaults {
 						configured: InitialExecutionDefaults {
-							reasoning_effort: Some(Effort::Medium),
+							reasoning_effort: Some(ConversationReasoningEffort::Medium),
 							..Default::default()
 						},
 						managed: Default::default(),
@@ -1357,6 +998,7 @@ impl Workspace {
 					&& self.threads.contains_key("viewpoint") =>
 			{
 				self.native_ready = true;
+
 				Some(work_id)
 			},
 			AgentActionDto::NativeAgentInput {
@@ -1365,7 +1007,7 @@ impl Workspace {
 				text,
 				expected_turn: Some(turn),
 			} if self.native_ready
-				&& !std::env::args().any(|arg| arg == "--parent-managed")
+				&& !env::args().any(|arg| arg == "--parent-managed")
 				&& work_id.as_str() == "lisbon"
 				&& thread_id.as_str() == "viewpoint-thread"
 				&& turn.as_str() == "ramp" =>
@@ -1375,10 +1017,12 @@ impl Workspace {
 					text.as_str(),
 					"I added the ramp to the route notes.",
 				));
+
 				Some(work_id)
 			},
 			AgentActionDto::AddResourceLink { work_id, title, url } => {
 				let list = self.resources.entry(work_id.as_str().to_owned()).or_default();
+
 				if !list.iter().any(|r| r.identity_key == url.as_str()) {
 					list.push(decodex_protocol::AgentResourceDto {
 						id: request.into(),
@@ -1388,9 +1032,10 @@ impl Workspace {
 							serde_json::json!({"title":title.as_str(),"url":url.as_str()})
 								.to_string(),
 						payload_omitted: false,
-						created_at: 1700000000,
+						created_at: 1_700_000_000,
 					});
 				}
+
 				Some(work_id)
 			},
 			AgentActionDto::RemoveResource { work_id, attachment_type, identity_key } => {
@@ -1398,6 +1043,7 @@ impl Workspace {
 					r.identity_key != identity_key.as_str()
 						|| r.attachment_type != attachment_type.as_str()
 				});
+
 				Some(work_id)
 			},
 			request @ (AgentActionDto::RetryInput { .. }
@@ -1416,7 +1062,9 @@ impl Workspace {
 					.pending_events
 					.iter()
 					.position(|e| e.id == event_id && e.work_item_id == work_id.as_str())?;
+
 				self.snapshot.pending_events.remove(idx);
+
 				return Some(work_id);
 			},
 			AgentActionDto::AnswerQuestions { work_id, thread_id, mut answers }
@@ -1426,9 +1074,11 @@ impl Workspace {
 					&& self.question.as_ref()?.id == answers[0].question_id.as_str() =>
 			{
 				self.question = None;
+
 				let Some(answer) = answers.pop()?.answer else {
 					return Some(work_id);
 				};
+
 				(work_id, answer)
 			},
 			AgentActionDto::GenerateSample { work_id, thread_id, prompt } => {
@@ -1446,6 +1096,7 @@ impl Workspace {
 				} else {
 					"Give me a field example to go with these notes."
 				};
+
 				self.samples.as_mut()?.insert(
 					work_id.as_str().into(),
 					AgentSampleStatus {
@@ -1464,6 +1115,7 @@ impl Workspace {
 						}),
 					},
 				);
+
 				return Some(work_id);
 			},
 			AgentActionDto::NewConversation {
@@ -1485,6 +1137,7 @@ impl Workspace {
 						.agent_ids
 						.push(work_id.as_str().into());
 				}
+
 				self.snapshot.work_items.push(chat(
 					work_id.as_str(),
 					"Test conversation",
@@ -1492,6 +1145,7 @@ impl Workspace {
 					false,
 				));
 				self.threads.insert(work_id.as_str().into(), vec![]);
+
 				(work_id, text)
 			},
 			AgentActionDto::SendConfigured {
@@ -1505,34 +1159,493 @@ impl Workspace {
 			.iter_mut()
 			.find(|work| work.id == id.as_str() && work.active_turn_id.is_none())?;
 		let items = self.threads.get_mut(id.as_str())?;
+
 		items.extend(exchange(
 			&format!("test-{}", items.len()),
 			text.as_str(),
 			"Your message reached the local example. It will disappear when the example closes.",
 		));
+
 		work.updated_at_micros = now();
+
 		Some(id)
 	}
 }
 
+// Run outside the client so its process CPU and memory measurements exclude
+// the workers. The fixture exits with each sample. Bound load if the runner dies.
+fn load_cpu(workers: usize) -> Result<()> {
+	if !(1..=thread::available_parallelism()?.get()).contains(&workers) {
+		return Err("Use at most one worker per logical CPU.".into());
+	}
+
+	let end = Instant::now() + Duration::from_secs(110);
+
+	for seed in 1..=workers {
+		Builder::new().name("benchmark-load".into()).spawn(move || {
+			let mut value = seed;
+
+			while Instant::now() < end {
+				for _ in 0..120_000 {
+					value = value.wrapping_mul(9_301).wrapping_add(49_297 + (value >> 16));
+				}
+
+				hint::black_box(value);
+			}
+		})?;
+	}
+
+	Ok(())
+}
+
+fn now() -> i64 {
+	SystemTime::now().duration_since(UNIX_EPOCH).expect("current time").as_micros() as i64
+}
+
+fn models() -> Vec<AgentModelDto> {
+	[(SAMPLE_MODEL, "GPT-5.4"), ("gpt-5.4-mini", "GPT-5.4 mini")]
+		.into_iter()
+		.map(|(id, label)| AgentModelDto {
+			model: ConversationModel::new(id).expect("sample model"),
+			name: label.into(),
+			efforts: vec![
+				ConversationReasoningEffort::Low,
+				ConversationReasoningEffort::Medium,
+				ConversationReasoningEffort::High,
+			],
+			default_effort: Some(ConversationReasoningEffort::Medium),
+			supports_fast: false,
+			service_tiers: vec![],
+			default_service_tier: None,
+			available_cyber_programs: None,
+			specialty: None,
+			supports_images: false,
+			availability: None,
+			upgrade: None,
+		})
+		.collect()
+}
+
+fn sample_resources() -> HashMap<String, Vec<decodex_protocol::AgentResourceDto>> {
+	if !env::args().any(|arg| arg == "--fleet") {
+		return HashMap::new();
+	}
+
+	["stations", "tides"]
+		.into_iter()
+		.map(|id| {
+			(
+				id.to_owned(),
+				vec![decodex_protocol::AgentResourceDto {
+					id: format!("table-{id}"),
+					attachment_type: "table".into(),
+					identity_key: "chart".into(),
+					payload_json: r#"{"title":"Station readings"}"#.into(),
+					payload_omitted: false,
+					created_at: 1_700_000_000,
+				}],
+			)
+		})
+		.collect()
+}
+
+fn chat(id: &str, title: &str, micros: i64, live: bool) -> AgentWorkItemDto {
+	AgentWorkItemDto {
+		id: id.into(),
+		parent_goal_id: None,
+		kind: AgentWorkKindDto::Goal,
+		title: title.into(),
+		codex_thread_id: Some(format!("{id}-thread")),
+		active_turn_id: live.then(|| "turn-live".into()),
+		status: AgentWorkStatusDto::Open,
+		dispatch_state: if live {
+			AgentDispatchStateDto::Running
+		} else {
+			AgentDispatchStateDto::Idle
+		},
+		next_check_at_micros: None,
+		created_at_micros: micros,
+		updated_at_micros: micros,
+	}
+}
+
+fn item(turn: &str, kind: &str, text: &str) -> AgentTimelineContent {
+	AgentTimelineContent::Item {
+		answers: vec![],
+		collaboration: None,
+		turn_id: turn.into(),
+		item_id: format!("{turn}-{kind}"),
+		kind: kind.into(),
+		phase: (kind == "agentMessage").then(|| "final_answer".into()),
+		text: text.into(),
+		truncated: false,
+		activity: None,
+		attachments: vec![],
+	}
+}
+
+fn exchange(turn: &str, prompt: &str, reply: &str) -> Vec<AgentTimelineContent> {
+	vec![
+		item(turn, "userMessage", prompt),
+		item(turn, "agentMessage", reply),
+		AgentTimelineContent::TurnBoundary {
+			turn_id: turn.into(),
+			completed: true,
+			status: Some("completed".into()),
+			started_at_micros: None,
+			completed_at_micros: None,
+			duration_ms: Some(3_248),
+			usage_summary: None,
+			work_links: Vec::new(),
+			unfinished: Vec::new(),
+			usage: None,
+			timing: None,
+			error: None,
+		},
+	]
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+	let (home, profile, listener) = workspace().await?;
+
+	if env::args().any(|arg| arg == "--benchmark")
+		&& let Ok(value) = env::var("DECODEX_BENCHMARK_WORKERS")
+	{
+		load_cpu(value.parse()?)?;
+	}
+
+	println!("DECODEX_CLIENT_PROFILE={}", DecodexRoot::from_home(home.path())?.as_path().display());
+
+	tokio::select! {
+		done = signal::ctrl_c() => Ok(done?),
+		result = listen(&home, profile, listener) => result,
+	}
+}
+
+async fn workspace() -> Result<(TempDir, ClientProfile, LocalTransportListener)> {
+	let home = TempDir::new_in("/private/tmp")?;
+	let root = DecodexRoot::from_home(home.path())?;
+
+	DecodexClientConfig::load_or_initialize_local(&root.paths())?;
+
+	let uid = fs::metadata(home.path())?.uid();
+	let authority =
+		LocalTransportAuthority::new(root.paths(), LocalTrustPolicy::SameUid, Some(uid))?;
+	let listener = authority.bind().await?;
+	let profile = ClientProfile::load(root.as_path(), None)?;
+
+	Ok((home, profile, listener))
+}
+
+async fn listen(
+	home: &TempDir,
+	profile: ClientProfile,
+	listener: LocalTransportListener,
+) -> Result<()> {
+	let project = home.path().join("Field Notes");
+
+	fs::create_dir(&project)?;
+
+	let mut workspace = Workspace::new(project.display().to_string());
+
+	if env::args().any(|arg| arg == "--reports") {
+		let report = project.join("Tide observations.md");
+		let log = project.join("Readings.txt");
+		let absent = project.join("Next visit.md");
+
+		fs::write(
+			&report,
+			"# Tide observations\n\n## East pier\n\nThe team photographed the gauge at **09:20**. All heights use the chart datum.\n\n- Measured height 1.4 m\n- Forecast height 1.3 m\n\n## Next visit\n\nUse the same reference point and record the time zone in the field notebook.",
+		)?;
+		fs::write(
+			&log,
+			"Station A1\n09:20    1.4 m\n09:50    1.5 m\n\n# Keep this line as plain text.",
+		)?;
+
+		let link = |p: &Path| p.to_string_lossy().replace(' ', "%20");
+
+		workspace.threads.get_mut("tides").expect("field notebook").extend(exchange(
+			"reports",
+			"Where are the field notes?",
+			&format!(
+				"[Tide observations]({})\n\n[Raw readings]({})\n\n[Next visit]({})",
+				link(&report),
+				link(&log),
+				link(&absent)
+			),
+		));
+	}
+	if env::args().any(|a| a == "--team" || a == "--attention") {
+		workspace.add_team();
+	}
+	if env::args().any(|a| a == "--attention") {
+		workspace
+			.add_attention(
+				home,
+				env::args().any(|a| a == "--plans"),
+				env::args().any(|a| a == "--methods"),
+			)
+			.await?;
+	}
+	if env::args().any(|s| s == "--catalog") {
+		workspace.add_catalog();
+	}
+	if env::args().any(|s| s == "--accounts") {
+		workspace.accounts = accounts::Fixture::sample();
+	}
+
+	serve_workspace(profile, listener, workspace).await
+}
+
+async fn serve_workspace(
+	profile: ClientProfile,
+	mut listener: LocalTransportListener,
+	workspace: Workspace,
+) -> Result<()> {
+	let state = Arc::new(Mutex::new(workspace));
+
+	loop {
+		let stream = match listener.accept().await {
+			Ok(stream) => stream,
+			Err(err) if !err.invalidates_listener() => continue,
+			Err(err) => return Err(err.into()),
+		};
+		let state = Arc::clone(&state);
+		let id = profile.expected_server_id().clone();
+
+		tokio::spawn(async move {
+			let _ = serve(stream, id, state).await;
+		});
+	}
+}
+
+async fn write(socket: &mut Socket, message: ServerMessage) -> Result<()> {
+	socket.send(Message::Text(serde_json::to_string(&message)?.into())).await?;
+
+	Ok(())
+}
+
+async fn wait_for_update(state: &Mutex<Workspace>, payload: &QueryPayload) {
+	if matches!(payload, QueryPayload::WaitForAgentOutput { after_revision: Some(_), .. }) {
+		time::sleep(Duration::from_secs(2)).await;
+	}
+
+	if let QueryPayload::WaitForAccountObservation { after_generation, .. } = payload {
+		for _ in 0..80 {
+			if state.lock().await.accounts.observe() != *after_generation {
+				break;
+			}
+
+			time::sleep(Duration::from_millis(250)).await;
+		}
+	}
+}
+
+async fn welcome(socket: &mut Socket, id: &ServerId) -> Result<bool> {
+	let Some(frame) = socket.next().await else { return Ok(false) };
+	let ClientMessage::Hello(hello) = serde_json::from_str(frame?.to_text()?)? else {
+		return Ok(false);
+	};
+
+	if hello.version != CURRENT_VERSION || hello.expected_server_id.as_ref() != Some(id) {
+		return Ok(false);
+	}
+
+	write(
+		socket,
+		ServerMessage::Welcome(ServerWelcome {
+			version: CURRENT_VERSION,
+			server_id: id.clone(),
+			instance_id: Some(ServerInstanceId::new("example").expect("example instance")),
+			cursor: Cursor(0),
+			reconnect: ReconnectMode::Snapshot,
+		}),
+	)
+	.await?;
+	write(
+		socket,
+		ServerMessage::Snapshot(SnapshotEnvelope {
+			version: CURRENT_VERSION,
+			server_id: id.clone(),
+			cursor: Cursor(0),
+			items: vec![],
+		}),
+	)
+	.await?;
+
+	Ok(true)
+}
+
+async fn serve(
+	stream: LocalTransportStream,
+	id: ServerId,
+	state: Arc<Mutex<Workspace>>,
+) -> Result<()> {
+	let mut socket = tokio_tungstenite::accept_async(stream).await?;
+
+	if !welcome(&mut socket, &id).await? {
+		return Ok(());
+	}
+
+	while let Some(frame) = socket.next().await {
+		let frame = frame?;
+
+		if frame.is_close() {
+			socket.flush().await?;
+
+			break;
+		}
+		if !frame.is_text() {
+			continue;
+		}
+
+		match serde_json::from_str(frame.to_text()?)? {
+			ClientMessage::Query(query) =>
+				if !serve_query(&mut socket, &id, &state, query).await? {
+					break;
+				},
+			ClientMessage::Command(command) => {
+				let mut refused = false;
+				let accepted = {
+					let mut guard = state.lock().await;
+					let input = matches!(&command.payload, CommandPayload::Agent { action } if matches!(action.as_ref(),
+						AgentActionDto::NewConversation { .. } | AgentActionDto::SendConfigured { .. }));
+
+					if input && mem::take(&mut guard.refuse) {
+						refused = true;
+
+						None
+					} else if input && mem::take(&mut guard.defer) {
+						guard.delayed = Some((
+							command.idempotency_key.as_str().to_owned(),
+							command.payload,
+							false,
+						));
+
+						return Ok(());
+					} else {
+						match command.payload {
+							CommandPayload::Agent { action }
+								if matches!(&*action, AgentActionDto::ManageWork { .. }) =>
+								guard
+									.manage(*action, command.idempotency_key.as_str())
+									.await
+									.map(|work_id| ResultPayload::AgentAccepted { work_id }),
+							agent @ CommandPayload::Agent { .. } => guard
+								.send(agent, command.idempotency_key.as_str())
+								.map(|work_id| ResultPayload::AgentAccepted { work_id }),
+							other => guard.accounts.accept(
+								other,
+								command.idempotency_key.clone(),
+								command.expected_revision,
+							),
+						}
+					}
+				};
+
+				write(
+					&mut socket,
+					ServerMessage::CommandReceipt(CommandReceipt {
+						version: CURRENT_VERSION,
+						server_id: id.clone(),
+						client_command_id: command.client_command_id.clone(),
+						idempotency_key: command.idempotency_key.clone(),
+						original_client_command_id: command.client_command_id.clone(),
+						disposition: if accepted.is_some() {
+							ReceiptDisposition::Executed
+						} else {
+							ReceiptDisposition::Refused
+						},
+					}),
+				)
+				.await?;
+				write(
+					&mut socket,
+					ServerMessage::CommandResult(CommandResultEnvelope {
+						version: CURRENT_VERSION,
+						server_id: id.clone(),
+						client_command_id: command.client_command_id,
+						idempotency_key: command.idempotency_key,
+						outcome: if accepted.is_some() {
+							CommandOutcome::Succeeded
+						} else {
+							CommandOutcome::Rejected
+						},
+						entity_revision: accepted.as_ref().map(|p| match p {
+							ResultPayload::DesktopSettingsChanged { settings } => settings.revision,
+							ResultPayload::AccountRoutingChanged { routing } => routing.revision,
+							_ => EntityRevision(1),
+						}),
+						error: accepted.is_none().then(|| CommandError::ApplicationUnavailable {
+							message: WireText::new(if refused {
+								"The local service was busy. Try again."
+							} else {
+								"This example only supports text messages in idle chats."
+							})
+							.expect("example error"),
+						}),
+						payload: accepted,
+					}),
+				)
+				.await?;
+			},
+			_ => break,
+		}
+	}
+
+	Ok(())
+}
+
+async fn serve_query(
+	socket: &mut Socket,
+	id: &ServerId,
+	state: &Mutex<Workspace>,
+	query: QueryEnvelope,
+) -> Result<bool> {
+	wait_for_update(state, &query.payload).await;
+
+	let Some(payload) = state.lock().await.route(id, query.payload).await else {
+		if env::args().any(|s| s == "--benchmark") {
+			println!("Unhandled benchmark query {}", query.query_id.as_str());
+		}
+
+		return Ok(false);
+	};
+
+	write(
+		socket,
+		ServerMessage::QueryResult(QueryResultEnvelope {
+			version: CURRENT_VERSION,
+			server_id: id.clone(),
+			query_id: query.query_id,
+			payload,
+		}),
+	)
+	.await?;
+
+	Ok(true)
+}
+
 #[tokio::test]
 async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()> {
-	use decodex_protocol::{
-		AgentClient, AgentCommandResponse, ConversationWorkingDirectory, HistoryText,
-		IdempotencyKey, InitialModelCatalogRequest, ModelCatalogPurpose, RetainedSession,
-		SessionCancellation,
-	};
 	let (home, profile, listener) = workspace().await?;
 	let server = listen(&home, profile.clone(), listener);
 	let desktop = async {
 		let config = profile.retained_session_config()?;
+
 		RetainedSession::connect(config, None, SessionCancellation::new()).await?.close().await?;
-		let report = decodex_protocol::DoctorClient::new(profile.clone()).query().await?;
+
+		let report = DoctorClient::new(profile.clone()).query().await?;
+
 		assert!(report.has_current_component_set());
 		assert_eq!(report.checks().iter().filter(|c| c.status == DoctorStatus::Ready).count(), 3);
+
 		let client = AgentClient::new(profile);
+
 		assert!(matches!(client.query().await?, AgentSnapshotResult::Available(snapshot)
 			if snapshot.work_items.len() == 2 && snapshot.projects.len() == 1));
+
 		let id = |text| EntityId::new(text).expect("example identity");
 		let request = InitialModelCatalogRequest {
 			account_id: None,
@@ -1540,12 +1653,14 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 			working_directory: ConversationWorkingDirectory::new(home.path().display().to_string())
 				.expect("home"),
 		};
+
 		assert!(matches!(client.initial_model_catalog(request).await?,
 			InitialModelCatalogResult::Available { models, .. } if models.len() == 2));
 		assert!(matches!(client.model_settings(id("lisbon")).await?,
 			AgentModelSettingsResult::Available { model: Some(model), .. } if model.as_str() == SAMPLE_MODEL));
 		assert!(matches!(client.timeline(id("lisbon"), id("lisbon-thread"), None).await?,
 			AgentTimelineResult::Available { page, .. } if page.entries.len() == 4));
+
 		let search = |thread, phrase| {
 			client.search_conversation(
 				id("tides"),
@@ -1555,11 +1670,13 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 			)
 		};
 		let page = search("tides-thread", "TIDAL RANGE").await?.expect("saved answer");
+
 		assert_eq!(page.data.len(), 1);
 		assert_eq!(page.data[0].item_id.as_str(), "turn-1-agentMessage");
 		assert!(page.data[0].snippet.contains("tidal range"));
 		assert!(search("lisbon-thread", "Baixa").await?.is_none());
 		assert!(search("tides-thread", "Baixa").await?.expect("no match").data.is_empty());
+
 		let action = AgentActionDto::SendConfigured {
 			root_id: id("tides"),
 			text: HistoryText::new("潮汐观察记录").expect("example text"),
@@ -1568,16 +1685,21 @@ async fn desktop_can_probe_read_and_send_in_a_temporary_workspace() -> Result<()
 			task_references: vec![],
 		};
 		let key = IdempotencyKey::new("test-send").expect("key");
+
 		assert!(matches!(client.execute(action, key).await?,
 			AgentCommandResponse::Accepted { work_id } if work_id == id("tides")));
 		assert!(matches!(client.timeline(id("tides"), id("tides-thread"), None).await?,
 			AgentTimelineResult::Saved { items, .. } if items.len() == 6));
+
 		let page = search("tides-thread", "观察记录").await?.expect("saved prompt");
+
 		assert_eq!(page.data.len(), 1);
 		assert_eq!(page.data[0].snippet, "潮汐观察记录");
 		assert_eq!(page.data[0].item_id.as_str(), "test-3-userMessage");
+
 		Ok(())
 	};
+
 	tokio::select! {
 		error = server => error,
 		result = desktop => result,

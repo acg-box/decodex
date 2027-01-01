@@ -2,43 +2,49 @@
 mod followup;
 pub(crate) use followup::Inputs;
 
+use nsh_core::prelude::{self, Element, FluentBuilder, Memo, ParentElement, Styled, View};
+
+use crate::{
+	Client,
+	timeline::{self, metrics},
+	work::{self},
+};
 use decodex_protocol::{
-	AgentClient, AgentTimelineContent as Content, AgentTimelineResult as Timeline, EntityId,
+	AgentActivityDto, AgentClient, AgentTimelineContent, AgentTimelineResult, EntityId,
 	NativeAgentDto, WireText,
 };
-use nsh_core::prelude::{
-	Element, FluentBuilder, Memo, ParentElement, Styled, View, computed, dynamic, px, resource,
-	signal, view, when,
-};
-
-use super::{action, actions, body, group, heading, note, source};
-use crate::Client;
 
 pub(super) fn reader(client: Client, owner: &EntityId, agent: &NativeAgentDto) -> View {
-	let Ok(thread) = EntityId::new(&agent.thread_id) else { return view() };
+	let Ok(thread) = EntityId::new(&agent.thread_id) else { return prelude::view() };
 	let owner = owner.clone();
-	let show = signal(false);
-	view()
-		.gap(px(4.))
-		.child(actions().child(dynamic(move || {
-			action(if show.get() { "Hide transcript" } else { "Read transcript" }, move || {
-				show.update(|v| *v = !*v)
-			})
+	let show = prelude::signal(false);
+
+	prelude::view()
+		.gap(prelude::px(4.))
+		.child(work::actions().child(prelude::dynamic(move || {
+			work::action(
+				if show.get() { "Hide transcript" } else { "Read transcript" },
+				move || show.update(|v| *v = !*v),
+			)
 		})))
-		.child(when(move || show.get(), move || pages(client, owner.clone(), thread.clone())))
+		.child(prelude::when(
+			move || show.get(),
+			move || pages(client, owner.clone(), thread.clone()),
+		))
 }
 
 fn pages(client: Client, owner: EntityId, thread: EntityId) -> View {
 	let inspect = followup::target(client, owner.clone(), thread.clone());
-	let revision = computed(move || client.native.revision(inspect.get().as_ref()));
+	let revision = prelude::computed(move || client.native.revision(inspect.get().as_ref()));
 	let messages = messages(client, owner, thread, revision);
-	group().child(messages).child(followup::editor(client, inspect, revision))
+
+	work::group().child(messages).child(followup::editor(client, inspect, revision))
 }
 
 fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u64>) -> View {
-	let session = source(client);
-	let cursors = signal(Vec::<(EntityId, WireText)>::new());
-	let request = resource(
+	let session = work::source(client);
+	let cursors = prelude::signal(Vec::<(EntityId, WireText)>::new());
+	let request = prelude::resource(
 		move || {
 			Some((
 				session.get()?.0,
@@ -59,21 +65,23 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 			.map_err(|_| ())?
 			.map_err(|_| ())?;
 			let (observed, items, next, partial) = match result {
-				Timeline::Available { account_id, page, .. } => (
+				AgentTimelineResult::Available { account_id, page, .. } => (
 					account_id,
 					page.entries.into_iter().map(|entry| entry.content).collect(),
 					page.next_cursor,
 					false,
 				),
-				Timeline::Saved { account_id, items, next_cursor, .. } =>
+				AgentTimelineResult::Saved { account_id, items, next_cursor, .. } =>
 					(account_id, items, next_cursor, false),
-				Timeline::Summary { account_id, items, .. } if account.is_none() =>
+				AgentTimelineResult::Summary { account_id, items, .. } if account.is_none() =>
 					(account_id, items, None, true),
 				_ => return Err(()),
 			};
+
 			if account.is_some_and(|id| id != observed) {
 				return Err(());
 			}
+
 			Ok((
 				items,
 				next.and_then(|s| WireText::new(s).ok()).map(|token| (observed, token)),
@@ -81,40 +89,46 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 			))
 		},
 	);
-	group()
-		.child(actions().child(action("Refresh transcript", move || request.refetch())).child(
-			when(
-				move || !cursors.get().is_empty(),
-				move || {
-					action("Newer messages", move || {
-						cursors.update(|v| {
-							v.pop();
+
+	work::group()
+		.child(
+			work::actions()
+				.child(work::action("Refresh transcript", move || request.refetch()))
+				.child(prelude::when(
+					move || !cursors.get().is_empty(),
+					move || {
+						work::action("Newer messages", move || {
+							cursors.update(|v| {
+								v.pop();
+							})
 						})
-					})
-				},
-			),
-		))
-		.child(dynamic(move || {
+					},
+				)),
+		)
+		.child(prelude::dynamic(move || {
 			if session.get().is_none() || request.error().is_some() && !request.loading() {
-				return view().child(note("This transcript is unavailable. Refresh to try again."));
+				return prelude::view()
+					.child(work::note("This transcript is unavailable. Refresh to try again."));
 			}
 			if request.loading() {
-				return view().child(note("Reading transcript…"));
+				return prelude::view().child(work::note("Reading transcript…"));
 			}
+
 			request.with(|value| {
-				let Some((items, next, partial)) = value else { return view() };
-				let mut result = view()
-					.gap(px(6.))
-					.when(*partial, |v| v.child(note("Only a recent summary is available.")))
+				let Some((items, next, partial)) = value else { return prelude::view() };
+				let mut result = prelude::view()
+					.gap(prelude::px(6.))
+					.when(*partial, |v| v.child(work::note("Only a recent summary is available.")))
 					.when_some(next.clone(), |v, cursor| {
-						v.child(actions().child(action("Older messages", move || {
+						v.child(work::actions().child(work::action("Older messages", move || {
 							cursors.update(|v| v.push(cursor.clone()))
 						})))
 					});
 				let mut empty = true;
+
 				for item in items {
 					match item {
-						Content::Item { kind, text, activity, truncated, .. }
+						AgentTimelineContent::Item { kind, text, activity, truncated, .. }
 							if !text.is_empty() || activity.is_some() =>
 						{
 							result = result.child(transcript_item(
@@ -124,15 +138,22 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 								*truncated,
 							));
 						},
-						Content::Speech { role, text, .. } =>
-							result = result.child(heading(role)).child(body(text).selectable(true)),
-						Content::TurnBoundary { completed: true, status: Some(status), .. } =>
-							result = result.child(note(format!("Turn: {status}"))),
+						AgentTimelineContent::Speech { role, text, .. } =>
+							result = result
+								.child(work::heading(role))
+								.child(work::body(text).selectable(true)),
+						AgentTimelineContent::TurnBoundary {
+							completed: true,
+							status: Some(status),
+							..
+						} => result = result.child(work::note(format!("Turn: {status}"))),
 						_ => continue,
 					}
+
 					empty = false;
 				}
-				result.when(empty, |v| v.child(note("No text is available on this page.")))
+
+				result.when(empty, |v| v.child(work::note("No text is available on this page.")))
 			})
 		}))
 }
@@ -140,7 +161,7 @@ fn messages(client: Client, owner: EntityId, thread: EntityId, revision: Memo<u6
 fn transcript_item(
 	kind: &str,
 	text: &str,
-	activity: Option<&decodex_protocol::AgentActivityDto>,
+	activity: Option<&AgentActivityDto>,
 	truncated: bool,
 ) -> View {
 	let label = match kind {
@@ -148,23 +169,24 @@ fn transcript_item(
 		"userMessage" => "Input",
 		_ => activity.map(|a| a.label.trim()).filter(|s| !s.is_empty()).unwrap_or("Activity"),
 	};
-	view()
-		.gap(px(6.))
+
+	prelude::view()
+		.gap(prelude::px(6.))
 		.child(
-			view()
+			prelude::view()
 				.flex_row()
-				.gap(px(7.))
+				.gap(prelude::px(7.))
 				.items_start()
-				.child(heading(label).min_w_0().flex_1().selectable(true))
+				.child(work::heading(label).min_w_0().flex_1().selectable(true))
 				.when_some(activity.and_then(|a| a.duration_ms), |v, ms| {
-					v.child(note(crate::timeline::metrics::activity_elapsed(ms)).flex_none())
+					v.child(work::note(metrics::activity_elapsed(ms)).flex_none())
 				}),
 		)
 		.when(!text.is_empty(), |v| {
 			if kind == "userMessage" {
-				v.child(body(text).selectable(true))
+				v.child(work::body(text).selectable(true))
 			} else {
-				v.child(crate::timeline::response(text))
+				v.child(timeline::response(text))
 			}
 		})
 		.when_some(activity, |v, a| {
@@ -173,7 +195,10 @@ fn transcript_item(
 			} else {
 				format!("{}\n{}", a.label, a.detail)
 			};
-			v.when(!detail.trim().is_empty(), |v| v.child(note(detail.trim()).selectable(true)))
+
+			v.when(!detail.trim().is_empty(), |v| {
+				v.child(work::note(detail.trim()).selectable(true))
+			})
 		})
-		.when(truncated, |v| v.child(note("This item is incomplete.")))
+		.when(truncated, |v| v.child(work::note("This item is incomplete.")))
 }

@@ -3464,7 +3464,6 @@ impl AccountService {
 	{
 		let lock = self.lock_for(account_id)?;
 		let _guard = lock.lock().await;
-
 		let response = self
 			.store
 			.set_account_enabled_command(
@@ -3475,8 +3474,10 @@ impl AccountService {
 				build_response,
 			)
 			.await?;
+
 		// Re-evaluate admission after the commit, even when no quota fact changed.
 		self.quota_changes.send_replace(());
+
 		Ok(response)
 	}
 
@@ -6242,6 +6243,7 @@ mod tests {
 		auth_projection::{
 			SharedCodexAuthFileStamp, SharedCodexAuthSnapshot, SharedCodexAuthVersion,
 		},
+		conversation,
 		host_credentials::SqliteCredentialStore,
 		shared_auth_coordinator::{
 			CodexLiveness, CodexLivenessObservation, CodexLivenessPort, SharedAuthCoordinator,
@@ -6482,6 +6484,56 @@ mod tests {
 		let other = install_route_pat_account(&store, &accounts, 2).await;
 
 		(directory, store, accounts, id, other)
+	}
+
+	// Keep a newer credential available for both a live and a retiring process.
+	pub(crate) async fn generation_with_successor(
+		provider: &str,
+		successor: &str,
+		stopping: bool,
+	) -> (TempDir, crate::account_launch::process::AccountBinding) {
+		let refresh = CredentialRefreshResult {
+			returned_provider: ProviderIdentity::new(AccountProvider::Chatgpt, provider).unwrap(),
+			bundle: shared_bundle(provider, successor, i64::MAX),
+		};
+		let (directory, store, service, account_id, _) =
+			observation_service_for_provider(Ok(refresh), 1, provider).await;
+		let service = Arc::new(service.with_shared_auth_coordinator(test_coordinator(
+			Arc::new(UnmanagedSharedAuthFile),
+			CodexLiveness::Quiescent,
+		)));
+		let account = service.inspect(&account_id).await.unwrap().account;
+		let (generation, initial) = prepare_refresh_process(&store, &account).await;
+
+		mark_refresh_process_ready(&store, &generation).await;
+
+		let binding = crate::account_launch::process::AccountBinding::shared_home_bound(
+			account_id.clone(),
+			initial.clone(),
+			conversation::generation_refresh_callback(service.clone(), generation.clone()),
+		)
+		.unwrap();
+		let rotated = service
+			.refresh_for_process(
+				AccountOperationId::generate().unwrap(),
+				&account_id,
+				(&generation, &initial),
+				Some(provider),
+				&initial.credential,
+			)
+			.await
+			.unwrap();
+
+		assert_eq!(rotated.binding().version.get(), 2);
+
+		if stopping {
+			assert!(matches!(
+				store.mark_process_generation_stopping(&generation, 3).await.unwrap(),
+				decodex_database::ProcessGenerationMutationOutcome::Applied(_)
+			));
+		}
+
+		(directory, binding)
 	}
 
 	fn test_coordinator(
@@ -8325,8 +8377,8 @@ mod tests {
 		else {
 			panic!("disable owner")
 		};
-
 		let changes = service.quota_changes();
+
 		service
 			.set_account_enabled_command(lease, &account_id, revision, false, |_, _| {
 				Ok(serde_json::json!({"disabled":true}))
@@ -8335,6 +8387,7 @@ mod tests {
 			.unwrap();
 
 		assert!(changes.has_changed().unwrap());
+
 		let failure =
 			service.select_agent_route(Some(&account_id), OBSERVED_AT_MICROS).await.unwrap_err();
 
@@ -8616,54 +8669,6 @@ mod tests {
 			store.mark_process_generation_ready(generation, 2).await.unwrap(),
 			decodex_database::ProcessGenerationMutationOutcome::Applied(_)
 		));
-	}
-
-	// Keep a newer credential available for both a live and a retiring process.
-	pub(crate) async fn generation_with_successor(
-		provider: &str,
-		successor: &str,
-		stopping: bool,
-	) -> (TempDir, crate::account_launch::process::AccountBinding) {
-		let refresh = CredentialRefreshResult {
-			returned_provider: ProviderIdentity::new(AccountProvider::Chatgpt, provider).unwrap(),
-			bundle: shared_bundle(provider, successor, i64::MAX),
-		};
-		let (directory, store, service, account_id, _) =
-			observation_service_for_provider(Ok(refresh), 1, provider).await;
-		let service = Arc::new(service.with_shared_auth_coordinator(test_coordinator(
-			Arc::new(UnmanagedSharedAuthFile),
-			CodexLiveness::Quiescent,
-		)));
-		let account = service.inspect(&account_id).await.unwrap().account;
-		let (generation, initial) = prepare_refresh_process(&store, &account).await;
-
-		mark_refresh_process_ready(&store, &generation).await;
-		let binding = crate::account_launch::process::AccountBinding::shared_home_bound(
-			account_id.clone(),
-			initial.clone(),
-			crate::conversation::generation_refresh_callback(service.clone(), generation.clone()),
-		)
-		.unwrap();
-		let rotated = service
-			.refresh_for_process(
-				AccountOperationId::generate().unwrap(),
-				&account_id,
-				(&generation, &initial),
-				Some(provider),
-				&initial.credential,
-			)
-			.await
-			.unwrap();
-		assert_eq!(rotated.binding().version.get(), 2);
-
-		if stopping {
-			assert!(matches!(
-				store.mark_process_generation_stopping(&generation, 3).await.unwrap(),
-				decodex_database::ProcessGenerationMutationOutcome::Applied(_)
-			));
-		}
-
-		(directory, binding)
 	}
 
 	#[tokio::test]

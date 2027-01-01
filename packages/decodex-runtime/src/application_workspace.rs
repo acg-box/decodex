@@ -1,7 +1,14 @@
 //! Route user changes to the local store or the native execution host.
-use super::{ProductStore, ServiceApplication};
-use crate::{agent::AgentCoordinator, agent_host::AgentHostError, work_portfolio};
-use decodex_core::assistant::AssistantCommand;
+use crate::{
+	agent::AgentCoordinator,
+	agent_host::AgentHostError,
+	application::{ProductStore, ServiceApplication},
+	work_portfolio,
+};
+use decodex_core::{
+	assistant::AssistantCommand,
+	work::{PlanChoice, WorkCommand},
+};
 use decodex_database::{AgentWorkItem, StoreError};
 use decodex_protocol::AgentActionDto;
 
@@ -14,6 +21,7 @@ impl ServiceApplication {
 		let ProductStore::Available(store) = &self.store else {
 			return Err("Local product storage is unavailable".into());
 		};
+
 		match action {
 			AgentActionDto::CreateAssistant { agent_id } => Ok(store
 				.create_assistant(assistant_work(agent_id.as_str())?)
@@ -26,16 +34,10 @@ impl ServiceApplication {
 				.map_err(|_| "Could not open a new Assistant chat.")?
 				.id),
 			AgentActionDto::DiscardEmptyWork { work_id } => {
-				store.discard_empty_agent_work(work_id.as_str().into()).await.map_err(|error| {
-					match error {
-						StoreError::InvalidInput(_) => AgentHostError::Rejected(
-							"This draft contains work and cannot be deleted.",
-						),
-						_ => AgentHostError::Unknown(
-							"Draft deletion could not be confirmed. Refresh before trying again.",
-						),
-					}
-				})?;
+				store
+					.discard_empty_agent_work(work_id.as_str().into())
+					.await
+					.map_err(discard_error)?;
 
 				Ok(work_id.as_str().into())
 			},
@@ -61,16 +63,10 @@ impl ServiceApplication {
 			// When Codex is unavailable, only an unbound project can be removed.
 			// A native binding still requires a confirmed deletion through the host.
 			AgentActionDto::DeleteProject { project_id } if self.agent.is_none() => {
-				AgentCoordinator::delete_project(store, None, project_id.as_str()).await.map_err(
-					|error| match error {
-						crate::AgentError::Rejected(_) => AgentHostError::Rejected(
-							"Connect to Codex before removing this project.",
-						),
-						_ => AgentHostError::Unknown(
-							"Project deletion could not be confirmed. Refresh before trying again.",
-						),
-					},
-				)?;
+				AgentCoordinator::delete_project(store, None, project_id.as_str())
+					.await
+					.map_err(project_deletion_error)?;
+
 				Ok(project_id.as_str().into())
 			},
 			AgentActionDto::ScheduleWake { agent_id, wake } => {
@@ -126,6 +122,7 @@ impl ServiceApplication {
 						"Assistant settings could not be saved. Check the current Assistant and selected scopes.",
 					)
 				})?;
+
 				Ok(agent_id.as_str().into())
 			},
 			AgentActionDto::ManageWork { agent_id, command } if work_portfolio::local(&command) =>
@@ -134,65 +131,83 @@ impl ServiceApplication {
 				let Some(agent) = &self.agent else {
 					return Err(offline(&action));
 				};
+
 				agent.submit(key, action).await
 			},
 		}
 	}
 }
 
+fn discard_error(error: StoreError) -> AgentHostError {
+	match error {
+		StoreError::InvalidInput(_) =>
+			AgentHostError::Rejected("This draft contains work and cannot be deleted."),
+		_ => AgentHostError::Unknown(
+			"Draft deletion could not be confirmed. Refresh before trying again.",
+		),
+	}
+}
+
+fn project_deletion_error(error: crate::AgentError) -> AgentHostError {
+	match error {
+		crate::AgentError::Rejected(_) =>
+			AgentHostError::Rejected("Connect to Codex before removing this project."),
+		_ => AgentHostError::Unknown(
+			"Project deletion could not be confirmed. Refresh before trying again.",
+		),
+	}
+}
+
 fn assistant_work(id: &str) -> Result<AgentWorkItem, AgentHostError> {
 	let mut work = AgentCoordinator::new_conversation_work(id)
 		.map_err(|_| "Could not prepare an Assistant chat.")?;
+
 	work.title = "Assistant".into();
 	work.instructions="Help the user manage their Agents and teams. Keep continuing responsibilities only when the user delegates them.".into();
+
 	Ok(work)
 }
 
 fn offline(action: &AgentActionDto) -> AgentHostError {
-	AgentHostError::Rejected(match action {
-		AgentActionDto::ManageWork {
-			command: decodex_core::work::WorkCommand::Assign { .. },
-			..
-		} =>
+	let unavailable = "The Agent service is unavailable. Check Accounts and Components in Settings, then try again.";
+	let AgentActionDto::ManageWork { command, .. } = action else {
+		return AgentHostError::Rejected(unavailable);
+	};
+
+	AgentHostError::Rejected(match command {
+		WorkCommand::Assign { .. } =>
 			"Work was not saved or started. Check Accounts and Components in Settings, then try again.",
-		AgentActionDto::ManageWork {
-			command: decodex_core::work::WorkCommand::Start { reply: Some(_), .. },
-			..
-		} =>
+		WorkCommand::Start { reply: Some(_), .. } =>
 			"Your answer was not saved or sent. Check Accounts and Components in Settings, or save the answer only.",
-		AgentActionDto::ManageWork {
-			command: decodex_core::work::WorkCommand::Start { .. },
-			..
-		} =>
+		WorkCommand::Start { .. } =>
 			"This task is still saved. Check Accounts and Components in Settings, then start it again.",
-		AgentActionDto::ManageWork {
-			command:
-				decodex_core::work::WorkCommand::StartPlan { .. }
-				| decodex_core::work::WorkCommand::ResolvePlan {
-					choice: decodex_core::work::PlanChoice::Start,
-					..
-				},
-			..
-		} => "The plan has not started. Check Accounts and Components in Settings, then try again.",
-		_ =>
-			"The Agent service is unavailable. Check Accounts and Components in Settings, then try again.",
+		WorkCommand::StartPlan { .. }
+		| WorkCommand::ResolvePlan { choice: PlanChoice::Start, .. } =>
+			"The plan has not started. Check Accounts and Components in Settings, then try again.",
+		_ => unavailable,
 	})
 }
 
 #[cfg(test)]
 mod tests {
-	use super::ProductStore;
-	use decodex_core::DecodexRoot;
-	use decodex_database::SqliteStore;
 	use std::fs;
 
-	fn local_workspace() -> (tempfile::TempDir, SqliteStore, super::ServiceApplication) {
-		use crate::conversation::ConversationCapability;
-		use decodex_protocol::{
-			CURRENT_VERSION, ConversationUnavailableReason, DoctorCheck, DoctorComponent,
-			DoctorIssue, DoctorReport, DoctorStatus, ServerId,
-		};
+	use crate::{
+		agent::AgentCoordinator, application::workspace::ProductStore,
+		conversation::ConversationCapability,
+	};
+	use decodex_core::{
+		DecodexRoot,
+		agent_schedule::AgentWake,
+		assistant::{AssistantCommand, AssistantSettings, RagflowConnection},
+	};
+	use decodex_database::SqliteStore;
+	use decodex_protocol::{
+		AgentActionDto, CURRENT_VERSION, ConversationUnavailableReason, DoctorCheck,
+		DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId, ServerId, WireText,
+	};
 
+	fn local_workspace() -> (tempfile::TempDir, SqliteStore, super::ServiceApplication) {
 		let directory = tempfile::tempdir().unwrap();
 		let root = DecodexRoot::new(directory.path().canonicalize().unwrap()).unwrap();
 		let store = SqliteStore::open(&root.paths()).unwrap();
@@ -221,18 +236,17 @@ mod tests {
 
 	#[tokio::test]
 	async fn local_settings_keep_their_owner_and_validation_without_a_codex_process() {
-		use decodex_core::assistant::{AssistantCommand, AssistantSettings, RagflowConnection};
-		use decodex_protocol::{AgentActionDto as Action, EntityId};
-
 		let (_directory, store, app) = local_workspace();
 		let id = |name: &str| EntityId::new(name).unwrap();
+
 		app.submit_agent_action(
 			"init".into(),
-			Action::CreateAssistant { agent_id: id("assistant") },
+			AgentActionDto::CreateAssistant { agent_id: id("assistant") },
 		)
 		.await
 		.unwrap();
-		let configure = |name: &str, credential: &str| Action::ManageAssistant {
+
+		let configure = |name: &str, credential: &str| AgentActionDto::ManageAssistant {
 			agent_id: id(name),
 			command: AssistantCommand::Configure {
 				settings: AssistantSettings {
@@ -249,6 +263,7 @@ mod tests {
 			},
 		};
 		let credential = "a".repeat(64);
+
 		assert!(
 			app.submit_agent_action("other".into(), configure("other", &credential)).await.is_err()
 		);
@@ -257,39 +272,46 @@ mod tests {
 				.await
 				.is_err()
 		);
+
 		for _ in 0..2 {
 			app.submit_agent_action("save".into(), configure("assistant", &credential))
 				.await
 				.unwrap();
 		}
+
 		let saved = store.assistant_settings("assistant".into()).await.unwrap().unwrap();
+
 		assert_eq!(saved.ragflow.unwrap().credential_id, credential);
+
 		let work = store.get_agent_work_item("assistant".into()).await.unwrap();
+
 		assert!(work.codex_thread_id.is_none());
 		assert!(work.active_turn_id.is_none());
 	}
 
 	#[tokio::test]
 	async fn local_settings_allow_schedule_changes_and_preserve_revision_checks_offline() {
-		use decodex_core::agent_schedule::AgentWake;
-		use decodex_protocol::{AgentActionDto as Action, EntityId};
-
 		let (_directory, store, app) = local_workspace();
 		let id = |name: &str| EntityId::new(name).unwrap();
+
 		app.submit_agent_action(
 			"init".into(),
-			Action::CreateAssistant { agent_id: id("assistant") },
+			AgentActionDto::CreateAssistant { agent_id: id("assistant") },
 		)
 		.await
 		.unwrap();
-		let update = || Action::SetReviewDetails {
+
+		let update = || AgentActionDto::SetReviewDetails {
 			settings_id: id("guardian-global"),
 			expected_revision: 1,
 			review_details: true,
 		};
+
 		app.submit_agent_action("show".into(), update()).await.unwrap();
+
 		assert!(app.submit_agent_action("stale".into(), update()).await.is_err());
 		assert!(store.guardian_state().await.unwrap().settings.review_details);
+
 		let wake = AgentWake {
 			review_criteria: None,
 			watch_thread_ids: Vec::new(),
@@ -300,10 +322,12 @@ mod tests {
 			due_at_micros: Some(super::super::application_unix_micros().unwrap() + 300_000_000),
 			interval_seconds: None,
 		};
-		let plan = Action::ScheduleWake { agent_id: id("assistant"), wake };
-		let cancel = Action::CancelWake { agent_id: id("assistant"), wake_id: id("check") };
+		let plan = AgentActionDto::ScheduleWake { agent_id: id("assistant"), wake };
+		let cancel = AgentActionDto::CancelWake { agent_id: id("assistant"), wake_id: id("check") };
+
 		app.submit_agent_action("plan".into(), plan).await.unwrap();
 		app.submit_agent_action("cancel".into(), cancel).await.unwrap();
+
 		assert!(
 			store.get_agent_work_item("assistant".into()).await.unwrap().codex_thread_id.is_none()
 		);
@@ -311,16 +335,15 @@ mod tests {
 
 	#[tokio::test]
 	async fn local_workspace_changes_do_not_need_a_codex_process_or_touch_native_bindings() {
-		use crate::agent::AgentCoordinator;
-		use decodex_protocol::{AgentActionDto as Action, EntityId, WireText};
-
 		let (directory, store, app) = local_workspace();
 		let id = |value: &str| EntityId::new(value).unwrap();
-		let discard = |key: &str| Action::DiscardEmptyWork { work_id: id(key) };
+		let discard = |key: &str| AgentActionDto::DiscardEmptyWork { work_id: id(key) };
+
 		store
 			.create_assistant(AgentCoordinator::new_conversation_work("assistant").unwrap())
 			.await
 			.unwrap();
+
 		for owner in ["empty", "bound"] {
 			store
 				.reserve_agent_voice_draft(
@@ -331,32 +354,41 @@ mod tests {
 				.await
 				.unwrap();
 		}
+
 		store.bind_agent_thread("bound".into(), "native-thread".into()).await.unwrap();
+
 		assert_eq!(
 			app.submit_agent_action("remove".into(), discard("empty")).await.unwrap(),
 			"empty"
 		);
 		assert!(store.get_agent_work_item("empty".into()).await.is_err());
+
 		for owner in ["assistant", "bound"] {
 			assert!(
 				app.submit_agent_action(format!("keep-{owner}"), discard(owner)).await.is_err()
 			);
 			assert!(store.get_agent_work_item(owner.into()).await.is_ok());
 		}
+
 		let path = directory.path().join("trips");
+
 		fs::create_dir(&path).unwrap();
-		let add = |name: &str| Action::AddProject {
+
+		let add = |name: &str| AgentActionDto::AddProject {
 			project_id: id(name),
 			directory: WireText::new(path.to_str().unwrap()).unwrap(),
 		};
-		let remove = |name: &str| Action::DeleteProject { project_id: id(name) };
+		let remove = |name: &str| AgentActionDto::DeleteProject { project_id: id(name) };
+
 		assert_eq!(app.submit_agent_action("add".into(), add("trips")).await.unwrap(), "trips");
+
 		app.submit_agent_action(
 			"lead".into(),
-			Action::SetProjectLead { project_id: id("trips"), agent_id: id("assistant") },
+			AgentActionDto::SetProjectLead { project_id: id("trips"), agent_id: id("assistant") },
 		)
 		.await
 		.unwrap();
+
 		assert_eq!(store.projects().await.unwrap()[0].lead_agent_id.as_deref(), Some("assistant"));
 		assert_eq!(
 			app.submit_agent_action("delete".into(), remove("trips")).await.unwrap(),
@@ -364,11 +396,13 @@ mod tests {
 		);
 		assert!(store.projects().await.unwrap().is_empty());
 		assert!(path.exists());
+
 		app.submit_agent_action("linked".into(), add("linked")).await.unwrap();
 		store
 			.bind_native_project("linked".into(), "native-project".into(), "Trips".into())
 			.await
 			.unwrap();
+
 		assert!(app.submit_agent_action("preserve".into(), remove("linked")).await.is_err());
 		assert_eq!(
 			store.projects().await.unwrap()[0].native_project_id.as_deref(),

@@ -1,8 +1,8 @@
 //! Complete source sentences for the graph, independent of its pixel width.
-use unicode_segmentation::UnicodeSegmentation;
+use std::mem;
 
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
-use std::mem;
+use unicode_segmentation::UnicodeSegmentation;
 pub(super) fn first_paragraph(source: &str) -> String {
 	let mut paragraph = String::new();
 	let mut fallback = String::new();

@@ -75,6 +75,7 @@ impl Attempt {
 
 	pub fn descriptor(&self) -> ResetCardDescriptorDto {
 		let saved = &self.target.descriptor;
+
 		ResetCardDescriptorDto::new(saved.granted, saved.expires)
 			.expect("validated journal descriptor")
 	}
@@ -520,7 +521,7 @@ mod tests {
 
 	use serde_json::Value;
 
-	use super::{Lock, NEXT, SCHEMA};
+	use crate::accounts::journal::{Lock, NEXT, SCHEMA};
 	struct Fixture(PathBuf);
 	impl Fixture {
 		fn new() -> Self {

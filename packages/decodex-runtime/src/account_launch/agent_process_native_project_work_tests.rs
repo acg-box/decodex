@@ -43,17 +43,6 @@ pub(super) async fn finish(session: &mut NativeSession, agent: &mut AgentCoordin
 	}
 }
 
-fn output(serial: usize) -> Value {
-	match serial {
-		0 | 2 | 5 =>
-			serde_json::json!({"type":"function_call","name":"exec_command","call_id":format!("approval-{serial}"),"arguments":serde_json::json!({"cmd":"exit 0","sandbox_permissions":"require_escalated","justification":"Isolated global review qualification"}).to_string()}),
-		3 | 6 =>
-			serde_json::json!({"type":"message","role":"assistant","id":format!("review-{serial}"),"content":[{"type":"output_text","text":"{\"outcome\":\"deny\"}"}]}),
-		_ =>
-			serde_json::json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Synthetic result"}]}),
-	}
-}
-
 pub(super) async fn setup_with_requests(
 	requests: Option<Arc<Mutex<Vec<Value>>>>,
 	response: impl Fn(usize) -> Value + Send + Sync + 'static,
@@ -95,6 +84,17 @@ pub(super) async fn setup_with_requests(
 		.expect("Project and Work qualification fixture");
 
 	(home, session, store, coordinator, backend)
+}
+
+fn output(serial: usize) -> Value {
+	match serial {
+		0 | 2 | 5 =>
+			serde_json::json!({"type":"function_call","name":"exec_command","call_id":format!("approval-{serial}"),"arguments":serde_json::json!({"cmd":"exit 0","sandbox_permissions":"require_escalated","justification":"Isolated global review qualification"}).to_string()}),
+		3 | 6 =>
+			serde_json::json!({"type":"message","role":"assistant","id":format!("review-{serial}"),"content":[{"type":"output_text","text":"{\"outcome\":\"deny\"}"}]}),
+		_ =>
+			serde_json::json!({"type":"message","role":"assistant","id":format!("answer-{serial}"),"content":[{"type":"output_text","text":"Synthetic result"}]}),
+	}
 }
 
 #[tokio::test]
@@ -305,7 +305,6 @@ async fn native_mcp_continuation_preserves_history_and_permissions_after_restart
 		store.bind_agent_thread("sage".into(), thread.into()).await.unwrap();
 
 		let root = DecodexRoot::new(home.path().canonicalize().unwrap().join("data")).unwrap();
-
 		let first = session
 			.client
 			.turn_start(serde_json::json!({

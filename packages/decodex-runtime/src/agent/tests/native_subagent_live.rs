@@ -148,6 +148,7 @@ async fn child_approval(assistant: bool) {
 
 	let outcome = AssertUnwindSafe(time::timeout(Duration::from_secs(60), async {
 		agent.initialize().await.unwrap();
+
 		if assistant {
 			agent.store.create_assistant(AgentCoordinator::new_conversation_work("agent").unwrap()).await.unwrap();
 			agent.enqueue_user_message("agent", "first", "ROOT_SPAWN").await.unwrap();

@@ -12,13 +12,14 @@ use tokio::task;
 
 use crate::{
 	account_launch::{
-		AttestedAppServerLaunch, AttestedAppServerProfile, RunnerCapacity,
+		AttestedAppServerLaunch, AttestedAppServerProfile, AttestedProcessChild, RunnerCapacity,
 		process::{
 			AccountBinding, AccountIdentity, CredentialProjection, CredentialVault,
 			CredentialVaultError,
 		},
 	},
 	account_service::AccountApiCredential,
+	conversation,
 };
 use decodex_core::{AccountId, ProcessGenerationAccountBinding};
 use decodex_protocol::AgentModelDto;
@@ -133,6 +134,17 @@ impl CredentialVault for ActivationVault<'_> {
 	}
 }
 
+pub(super) fn activation_model(child: &mut AttestedProcessChild) -> Option<AgentModelDto> {
+	let (models, default) =
+		conversation::read_catalog_with_default(child, Some("openai"), || false)?;
+	let mut models = models.into_iter();
+
+	match default {
+		Some(default) => models.find(|entry| entry.model == default),
+		None => models.next(),
+	}
+}
+
 /// Keep the same account lock from credential selection through discovery and HTTP dispatch.
 /// The short native child cannot refresh that credential or issue a model request.
 pub(crate) async fn read_activation_policy(
@@ -159,26 +171,16 @@ pub(crate) async fn read_activation_policy(
 		let policy = child
 			.initialize_ordinary_turns(&ActivationVault { account_id, credential: &credential })
 			.and_then(|()| child.read_activation_policy());
-
 		// Ask the same authenticated child for OpenAI's catalog. A custom
 		// provider configured for ordinary chats cannot select this probe.
 		let model = policy.as_ref().ok().and_then(|_| activation_model(&mut child));
+
 		child.shutdown().map_err(|_| ())?;
 
 		Ok((policy.map_err(|_| ())?, model.ok_or(())?, credential))
 	})
 	.await
 	.map_err(|_| ())?
-}
-
-pub(super) fn activation_model(child: &mut super::AttestedProcessChild) -> Option<AgentModelDto> {
-	let (models, default) =
-		crate::conversation::read_catalog_with_default(child, Some("openai"), || false)?;
-	let mut models = models.into_iter();
-	match default {
-		Some(default) => models.find(|entry| entry.model == default),
-		None => models.next(),
-	}
 }
 
 // The native process supplies normalized, effective requirements. This is a send-time

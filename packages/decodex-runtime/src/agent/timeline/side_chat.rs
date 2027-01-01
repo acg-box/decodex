@@ -130,11 +130,14 @@ mod tests {
 		let page = history.page("side", None).unwrap().unwrap();
 
 		assert!(matches!(&page.items[..],[AgentTimelineContent::Item{text,..}] if text=="Answer"));
+
 		history.observe(
 			"turn/completed",
 			&serde_json::json!({"threadId":"side","turn":{"id":"turn","status":"completed","completedAt":1_800_000_005}}),
 		);
+
 		let page = history.page("side", None).unwrap().unwrap();
+
 		assert!(matches!(
 			page.items.last(),
 			Some(AgentTimelineContent::TurnBoundary {

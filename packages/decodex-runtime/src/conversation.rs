@@ -6,11 +6,12 @@
 
 mod execution_overrides;
 mod model_catalog;
-pub(crate) use model_catalog::read_catalog_with_default;
 mod model_settings;
 mod non_submission;
 mod resume_retry;
 mod skill_catalog;
+
+pub(crate) use model_catalog::read_catalog_with_default;
 
 use std::{
 	collections::BTreeMap,
@@ -233,11 +234,6 @@ pub(crate) struct ConversationReadback {
 pub(crate) struct ConversationProjection {
 	pub readback: ConversationReadback,
 	pub recovery: Option<ConversationManualRecovery>,
-}
-
-pub(crate) enum AgentRouteBlock {
-	Disabled,
-	Quota,
 }
 
 /// Ordinary use-case composition. It owns no durable Conversation state.
@@ -498,9 +494,11 @@ impl ConversationRuntime {
 	pub(crate) async fn agent_route_block(&self, root: &str) -> Option<AgentRouteBlock> {
 		let binding = self.inner.store.read_agent_process_binding(root).await.ok()??;
 		let account = self.inner.accounts.inspect(&binding.account_id).await.ok()?.account;
+
 		if !account.enabled {
 			return Some(AgentRouteBlock::Disabled);
 		}
+
 		let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
 		let now = i64::try_from(now.as_micros()).ok()?;
 
@@ -6592,19 +6590,6 @@ struct ConversationRefreshCallback {
 	// Launch evidence is immutable; this cursor tracks credentials supplied during its lifetime.
 	last_projected: std::sync::Mutex<Option<CredentialBinding>>,
 }
-#[cfg(test)]
-pub(crate) fn generation_refresh_callback(
-	accounts: Arc<AccountService>,
-	generation_id: ProcessGenerationId,
-) -> Arc<dyn AccountRefreshCallback> {
-	Arc::new(ConversationRefreshCallback {
-		accounts,
-		runtime: tokio::runtime::Handle::current(),
-		generation_id,
-		last_projected: std::sync::Mutex::new(None),
-	})
-}
-
 impl AccountRefreshCallback for ConversationRefreshCallback {
 	fn refresh(
 		&self,
@@ -6642,6 +6627,11 @@ impl AccountRefreshCallback for ConversationRefreshCallback {
 
 		Ok(response)
 	}
+}
+
+pub(crate) enum AgentRouteBlock {
+	Disabled,
+	Quota,
 }
 
 /// Closed selected-thread control result.
@@ -6897,6 +6887,19 @@ enum InitialRouteAction {
 	Route,
 	ResumeEstablishment,
 	Preplanned(Box<PreProcessOutcome>),
+}
+
+#[cfg(test)]
+pub(crate) fn generation_refresh_callback(
+	accounts: Arc<AccountService>,
+	generation_id: ProcessGenerationId,
+) -> Arc<dyn AccountRefreshCallback> {
+	Arc::new(ConversationRefreshCallback {
+		accounts,
+		runtime: tokio::runtime::Handle::current(),
+		generation_id,
+		last_projected: std::sync::Mutex::new(None),
+	})
 }
 
 pub(crate) fn ordinary_provider_attempt_id(

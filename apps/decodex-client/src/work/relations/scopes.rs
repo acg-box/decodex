@@ -1,4 +1,7 @@
-use super::{BTreeSet, GRID, Graph, card, card::Layout};
+use crate::work::relations::{
+	BTreeSet, GRID, Graph,
+	card::{self, Layout},
+};
 use decodex_protocol::ProjectDto;
 pub(super) const CAPTION_HEIGHT: f32 = 24.;
 
@@ -25,6 +28,7 @@ impl Scope {
 		if layout.points() {
 			return None;
 		}
+
 		let scale = layout.zoom;
 		let width = 2. * LABEL_PADDING + super::width(&self.title, TITLE_SIZE).ceil();
 		let [left, _, right, bottom] = self.bounds;
@@ -106,7 +110,7 @@ impl Graph {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::work::relations::scopes::{BTreeSet, Layout, Scope};
 
 	#[test]
 	fn hidden_project_titles_occupy_no_click_or_route_area() {
@@ -114,9 +118,10 @@ mod tests {
 			id: "harbor".into(),
 			title: "Harbor".into(),
 			members: BTreeSet::new(),
-			bounds: [0., 0., 4800., 640.],
+			bounds: [0., 0., 4_800., 640.],
 		};
 		let layout = Layout::new(0.12);
+
 		assert!(scope.caption_rect(layout, (100., 50.)).is_none());
 		assert!(scope.caption_bounds(layout).is_none());
 	}

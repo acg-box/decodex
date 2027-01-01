@@ -57,7 +57,7 @@ use crate::{
 	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
 	TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
-	work::{WorkMap, WorkMapQuery, WorkPage, WorkPortfolio, WorkQuery},
+	work::{RetainedMethod, WorkMap, WorkMapQuery, WorkPage, WorkPortfolio, WorkQuery},
 };
 use decodex_core::{
 	BlobHash, ConfigError, DecodexClientConfig, DecodexPaths, DecodexRoot,
@@ -1643,8 +1643,9 @@ impl AgentClient {
 		&self,
 		owner_id: EntityId,
 		project_id: Option<EntityId>,
-	) -> Result<Option<Vec<crate::work::RetainedMethod>>, ClientFailure> {
+	) -> Result<Option<Vec<RetainedMethod>>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		let query = QueryPayload::ListWorkMethods {
 			owner_id: owner_id.clone(),
 			project_id: project_id.clone(),
@@ -1655,7 +1656,9 @@ impl AgentClient {
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::WorkMethods(items)
 				if items.as_ref().is_none_or(|list| {
@@ -1672,16 +1675,20 @@ impl AgentClient {
 	/// Read a bounded local Work list. A missing page requires a fresh query.
 	pub async fn work_page(&self, query: WorkQuery) -> Result<Option<WorkPage>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		if !query.is_valid() {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+
 		let completed = time::timeout(
 			CLIENT_TIMEOUT,
 			self.transport.query_inner("decodex-work-list", QueryPayload::ListWork(query.clone())),
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::WorkPage(page)
 				if page.as_ref().is_none_or(|p| p.matches_query(&query)) =>
@@ -1693,16 +1700,20 @@ impl AgentClient {
 	/// Fetch the local inspector and Work graph in a single, scoped read.
 	pub async fn work_map(&self, query: WorkMapQuery) -> Result<Option<WorkMap>, ClientFailure> {
 		self.transport.require_local_profile()?;
+
 		if !query.is_valid() {
 			return Err(ClientFailure::ProtocolMalformed);
 		}
+
 		let completed = time::timeout(
 			CLIENT_TIMEOUT,
 			self.transport.query_inner("decodex-work-map", QueryPayload::GetWorkMap(query.clone())),
 		)
 		.await
 		.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
 		close_one_shot_socket(completed.socket).await;
+
 		match completed.value {
 			QueryResultPayload::WorkMap(map)
 				if map.as_ref().is_none_or(|m| m.matches_query(&query)) =>
@@ -1762,6 +1773,7 @@ impl AgentClient {
 				let view: WorkPortfolio = serde_json::from_str(&complete)
 					.map_err(|_| ClientFailure::ProtocolMalformed)?;
 				let expected = work_id.as_str();
+
 				if view.summary_only
 					|| view.next.is_none()
 					|| view.works.len() != 1
@@ -1799,6 +1811,7 @@ impl AgentClient {
 				{
 					return Err(ClientFailure::ProtocolMalformed);
 				}
+
 				return Ok(view);
 			}
 		}
@@ -4612,6 +4625,7 @@ mod tests {
 	mod native_goal;
 	mod prompt_edit;
 	mod timeline;
+
 	#[cfg(unix)] use std::os::unix::fs::PermissionsExt;
 	use std::{fs, time::Duration};
 
@@ -4635,17 +4649,17 @@ mod tests {
 		AgentInputReceiptsResult, AgentLiveMessageDto, AgentMediaRequest, AgentMediaResult,
 		AgentOutputResult, AgentRequestResult, AgentRequestText, AgentSteerIdentity,
 		AgentSteerReceiptResult, AgentUsageEstimateResult, CURRENT_VERSION, Channel,
-		ClientCommandId, ClientFailure, ClientMessage, ClientProfile, CommandError, CommandOutcome,
-		CommandPayload, CommandReceipt, CommandResultEnvelope, ConversationWorkingDirectory,
-		CorrelationId, Cursor, DoctorCheck, DoctorClient, DoctorComponent, DoctorIssue,
-		DoctorReport, DoctorStatus, EntityId, EntityRevision, EventEnvelope, EventPayload,
-		GUARDIAN_DETAIL_PAGE_BYTES, HistoryText, IdempotencyKey, InitialModelCatalogRequest,
-		InitialModelCatalogResult, LocalTransportAuthority, LocalTransportStream,
-		MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES,
-		McpAuthorizationUrl, McpLoginPhase, McpLoginRequest, McpLoginStatus, ModelCatalogPurpose,
-		ProfileKind, ProtocolVersion, QueryEnvelope, QueryId, QueryPayload, QueryResultEnvelope,
-		QueryResultPayload, ReceiptDisposition, ReconnectMode, Refusal, RefusalEnvelope,
-		ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto,
+		ClientCommandId, ClientFailure, ClientMessage, ClientProfile, CommandEnvelope,
+		CommandError, CommandOutcome, CommandPayload, CommandReceipt, CommandResultEnvelope,
+		ConversationWorkingDirectory, CorrelationId, Cursor, DoctorCheck, DoctorClient,
+		DoctorComponent, DoctorIssue, DoctorReport, DoctorStatus, EntityId, EntityRevision,
+		EventEnvelope, EventPayload, GUARDIAN_DETAIL_PAGE_BYTES, HistoryText, IdempotencyKey,
+		InitialModelCatalogRequest, InitialModelCatalogResult, LocalTransportAuthority,
+		LocalTransportStream, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
+		MAX_AGENT_MEDIA_BYTES, McpAuthorizationUrl, McpLoginPhase, McpLoginRequest, McpLoginStatus,
+		ModelCatalogPurpose, ProfileKind, ProtocolVersion, QueryEnvelope, QueryId, QueryPayload,
+		QueryResultEnvelope, QueryResultPayload, ReceiptDisposition, ReconnectMode, Refusal,
+		RefusalEnvelope, ResetCardClient, ResetCardConsumeResponse, ResetCardDescriptorDto,
 		ResetCardOperationResult, ResultPayload, RetainedSession, RetainedSessionFailure, ServerId,
 		ServerInstanceId, ServerMessage, ServerWelcome, SessionCancellation, SessionDelivery,
 		SnapshotEnvelope, ThreadUsageEstimate, WireText,
@@ -4890,6 +4904,83 @@ max_entry_bytes = 0
 			Err(RetainedSessionFailure::RemoteTransportDisabled),
 		);
 		assert!(!format!("{remote:?}").contains("server.example.test"));
+	}
+
+	fn agent_fixture_action(mode: &str, work_id: EntityId) -> AgentActionDto {
+		if matches!(mode, "archive" | "delete") {
+			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
+
+			if mode == "archive" {
+				AgentActionDto::ArchiveConversation { work_id, thread_id }
+			} else {
+				AgentActionDto::DeleteConversation { work_id, thread_id }
+			}
+		} else if mode == "new-chat" {
+			AgentActionDto::NewConversation {
+				work_id,
+				project_id: None,
+				cwd: None,
+				text: HistoryText::new("Hello").unwrap(),
+				execution: Default::default(),
+				permission_mode: None,
+				attachments: vec![],
+				task_references: vec![],
+			}
+		} else {
+			AgentActionDto::Send {
+				root_id: work_id,
+				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
+			}
+		}
+	}
+
+	fn agent_fixture_result(
+		mode: &str,
+		command: CommandEnvelope,
+		revision: Option<EntityRevision>,
+	) -> CommandResultEnvelope {
+		CommandResultEnvelope {
+			version: CURRENT_VERSION,
+			server_id: ServerId::new(if mode == "wrong-server" {
+				"018f0f9e-7b6e-4a31-8f4c-1d2e3f405163"
+			} else {
+				SERVER_ID
+			})
+			.expect("Agent protocol fixture succeeds"),
+			client_command_id: command.client_command_id,
+			idempotency_key: if mode == "wrong-key" {
+				IdempotencyKey::new("other").expect("Agent protocol fixture succeeds")
+			} else {
+				command.idempotency_key
+			},
+			outcome: if mode == "rejected" {
+				CommandOutcome::Rejected
+			} else if mode == "unknown" {
+				CommandOutcome::AcceptanceUnknown
+			} else {
+				CommandOutcome::Succeeded
+			},
+			entity_revision: revision,
+			payload: if matches!(mode, "rejected" | "unknown") {
+				None
+			} else {
+				Some(ResultPayload::AgentAccepted {
+					work_id: EntityId::new(if mode == "wrong-work" {
+						"another-root"
+					} else {
+						"personal"
+					})
+					.expect("Agent protocol fixture succeeds"),
+				})
+			},
+			error: if mode == "rejected" {
+				Some(CommandError::IdempotencyConflict)
+			} else if mode == "unknown" {
+				Some(CommandError::AcceptanceUnknown)
+			} else {
+				None
+			},
+		}
 	}
 
 	async fn next_client_message(
@@ -5291,48 +5382,9 @@ max_entry_bytes = 0
 				}
 
 				socket
-					.send(typed(ServerMessage::CommandResult(CommandResultEnvelope {
-						version: CURRENT_VERSION,
-						server_id: ServerId::new(if mode == "wrong-server" {
-							"018f0f9e-7b6e-4a31-8f4c-1d2e3f405163"
-						} else {
-							SERVER_ID
-						})
-						.expect("Agent protocol fixture succeeds"),
-						client_command_id: command.client_command_id,
-						idempotency_key: if mode == "wrong-key" {
-							IdempotencyKey::new("other").expect("Agent protocol fixture succeeds")
-						} else {
-							command.idempotency_key
-						},
-						outcome: if mode == "rejected" {
-							CommandOutcome::Rejected
-						} else if mode == "unknown" {
-							CommandOutcome::AcceptanceUnknown
-						} else {
-							CommandOutcome::Succeeded
-						},
-						entity_revision: revision,
-						payload: if matches!(mode, "rejected" | "unknown") {
-							None
-						} else {
-							Some(ResultPayload::AgentAccepted {
-								work_id: EntityId::new(if mode == "wrong-work" {
-									"another-root"
-								} else {
-									"personal"
-								})
-								.expect("Agent protocol fixture succeeds"),
-							})
-						},
-						error: if mode == "rejected" {
-							Some(CommandError::IdempotencyConflict)
-						} else if mode == "unknown" {
-							Some(CommandError::AcceptanceUnknown)
-						} else {
-							None
-						},
-					})))
+					.send(typed(ServerMessage::CommandResult(agent_fixture_result(
+						mode, command, revision,
+					))))
 					.await
 					.expect("Agent protocol fixture succeeds");
 			}
@@ -5348,10 +5400,12 @@ max_entry_bytes = 0
 		});
 		let mut client = AgentClient::new(profile);
 		let work_id = EntityId::new("personal").expect("Agent protocol fixture succeeds");
+
 		// These commands must not inherit the short per-read timeout.
 		if matches!(mode, "archive" | "delete" | "queued" | "new-chat") {
 			client.transport.timeout = Duration::ZERO;
 		}
+
 		let action = agent_fixture_action(mode, work_id);
 		let result = client
 			.execute(
@@ -5364,33 +5418,6 @@ max_entry_bytes = 0
 		task.await.expect("Agent protocol fixture succeeds");
 
 		result
-	}
-
-	fn agent_fixture_action(mode: &str, work_id: EntityId) -> AgentActionDto {
-		if matches!(mode, "archive" | "delete") {
-			let thread_id = WireText::new("conversation").expect("Agent protocol fixture succeeds");
-			if mode == "archive" {
-				AgentActionDto::ArchiveConversation { work_id, thread_id }
-			} else {
-				AgentActionDto::DeleteConversation { work_id, thread_id }
-			}
-		} else if mode == "new-chat" {
-			AgentActionDto::NewConversation {
-				work_id,
-				project_id: None,
-				cwd: None,
-				text: HistoryText::new("Hello").unwrap(),
-				execution: Default::default(),
-				permission_mode: None,
-				attachments: vec![],
-				task_references: vec![],
-			}
-		} else {
-			AgentActionDto::Send {
-				root_id: work_id,
-				text: HistoryText::new("Hello").expect("Agent protocol fixture succeeds"),
-			}
-		}
 	}
 
 	#[tokio::test]
@@ -7003,6 +7030,7 @@ max_entry_bytes = 0
 
 		drop(temp);
 	}
+
 	#[tokio::test]
 	async fn native_media_wire_rejects_cross_item_mixed_content_and_unbounded_chunks() {
 		for change in
@@ -7102,6 +7130,7 @@ max_entry_bytes = 0
 			}
 		}
 	}
+
 	#[tokio::test]
 	async fn native_app_ui_wire_rejects_cross_item_mixed_content_and_unbounded_chunks() {
 		for change in
@@ -7200,6 +7229,7 @@ max_entry_bytes = 0
 			}
 		}
 	}
+
 	#[tokio::test]
 	async fn native_app_ui_receipt_wire_rejects_cross_item_mixed_content_and_unbounded_chunks() {
 		for change in
@@ -7294,6 +7324,7 @@ max_entry_bytes = 0
 			}
 		}
 	}
+
 	#[tokio::test]
 	async fn input_receipts_wire_rejects_stale_or_different_work_records() {
 		for change in ["none", "work", "replay", "delivered", "disposed", "cursor"] {
@@ -7380,6 +7411,7 @@ max_entry_bytes = 0
 			}
 		}
 	}
+
 	#[tokio::test]
 	async fn steer_receipt_wire_requires_all_submission_identity_fields() {
 		for change in ["none", "work", "thread", "turn", "submission"] {

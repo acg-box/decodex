@@ -32,8 +32,10 @@ use decodex_protocol::{
 use model::{ARCHIVE, DELEGATE, REPLY};
 
 type Outcome<T = ()> = Result<T, CodexDiagnosticIssue>;
-const SAMPLE: &str = "Decodex local sample";
+
 type Run = BoxFuture<'static, SelfTests>;
+
+const SAMPLE: &str = "Decodex local sample";
 
 /// Only readers own a run. The last reader to leave also drops the isolated child.
 #[derive(Default)]
@@ -180,6 +182,7 @@ async fn native_checks(profile: Arc<AttestedAppServerProfile>) -> Option<NativeT
 	// as it arrives so the deadline cannot invalidate a completed check.
 	let mut tests = failed(CodexDiagnosticIssue::CheckTimedOut);
 	let run = isolated(profile, archive, search, collaboration, &mut tests);
+
 	match time::timeout(Duration::from_secs(9), run).await {
 		Ok(Err(issue)) => Some(failed(issue)),
 		_ => Some(tests),
@@ -254,16 +257,18 @@ async fn exercise(
 	if response["codexHome"].as_str().map(Path::new) != Some(home) {
 		return Err(CodexDiagnosticIssue::ResponseInvalid);
 	}
-
 	// The search and archive checks share a completed local turn. A search failure
 	// must not suppress the archive check, or require an active account.
 	if search || archive {
 		let sample = bounded(async {
 			let (id, turn) = start(client, home, ARCHIVE).await?;
+
 			wait_for_reply(events, &id, &turn, false).await?;
+
 			Ok(id)
 		})
 		.await;
+
 		if search {
 			tests.search = match &sample {
 				Ok(id) => bounded(search_sample(client, id)).await,
@@ -328,9 +333,11 @@ async fn search_sample(client: &AppServerClient, id: &str) -> Result<(), ClientE
 	let Some([hit]) = page["data"].as_array().map(Vec::as_slice) else {
 		return Err(ClientError::InvalidFrame);
 	};
+
 	if hit["thread"]["id"] != id || !hit["snippet"].as_str().is_some_and(|s| s.contains(SAMPLE)) {
 		return Err(ClientError::InvalidFrame);
 	}
+
 	Ok(())
 }
 
@@ -450,40 +457,6 @@ mod tests {
 		Simulations, model,
 	};
 
-	#[tokio::test]
-	async fn search_needs_the_sample_in_the_final_page_of_the_exact_conversation() {
-		let (send, frames) = mpsc::channel(8);
-		let (out, mut requests) = mpsc::channel(8);
-		let (client, _events) = simulations::AppServerClient::from_framed(1, frames, out).unwrap();
-		let sample = simulations::SAMPLE;
-		let hit = serde_json::json!({"thread":{"id":"local"},"snippet":sample});
-		for (rows, expected) in [
-			(serde_json::json!([]), false),
-			(serde_json::json!([{"thread":{"id":"other"},"snippet":sample}]), false),
-			(serde_json::json!([{"thread":{"id":"local"},"snippet":"unrelated"}]), false),
-			(serde_json::json!([hit]), true),
-		] {
-			let server = async {
-				let frame = requests.recv().await.unwrap();
-				assert_eq!(frame["method"], "thread/search/stream");
-				assert_eq!(frame["params"]["searchTerm"], sample);
-				let id = &frame["id"];
-				send.send(Ok(
-					serde_json::json!({"method":"thread/search/partial","params":{"requestId":id,"data":[hit]}}),
-				))
-				.await
-				.unwrap();
-				send.send(Ok(
-					serde_json::json!({"id":id,"result":{"data":rows,"nextCursor":null}}),
-				))
-				.await
-				.unwrap();
-			};
-			let (result, ()) = tokio::join!(simulations::search_sample(&client, "local"), server);
-			assert_eq!(result.is_ok(), expected);
-		}
-	}
-
 	#[test]
 	fn only_a_thread_in_the_test_home_on_the_local_provider_can_receive_input() {
 		let home = Path::new("/fixture");
@@ -536,12 +509,52 @@ mod tests {
 
 		let search = tests
 			.result(initial(AppServerCapability::ThreadSearch, CodexDiagnosticIssue::SchemaOnly));
+
 		assert_eq!(search.status, DoctorStatus::Ready);
 		assert_eq!(search.evidence, Some(DoctorEvidence::Simulation));
 
 		let live = initial(AppServerCapability::ThreadSearch, CodexDiagnosticIssue::NoHistory);
 
 		assert_eq!(tests.result(live), live);
+	}
+
+	#[tokio::test]
+	async fn search_needs_the_sample_in_the_final_page_of_the_exact_conversation() {
+		let (send, frames) = mpsc::channel(8);
+		let (out, mut requests) = mpsc::channel(8);
+		let (client, _events) = simulations::AppServerClient::from_framed(1, frames, out).unwrap();
+		let sample = simulations::SAMPLE;
+		let hit = serde_json::json!({"thread":{"id":"local"},"snippet":sample});
+
+		for (rows, expected) in [
+			(serde_json::json!([]), false),
+			(serde_json::json!([{"thread":{"id":"other"},"snippet":sample}]), false),
+			(serde_json::json!([{"thread":{"id":"local"},"snippet":"unrelated"}]), false),
+			(serde_json::json!([hit]), true),
+		] {
+			let server = async {
+				let frame = requests.recv().await.unwrap();
+
+				assert_eq!(frame["method"], "thread/search/stream");
+				assert_eq!(frame["params"]["searchTerm"], sample);
+
+				let id = &frame["id"];
+
+				send.send(Ok(
+					serde_json::json!({"method":"thread/search/partial","params":{"requestId":id,"data":[hit]}}),
+				))
+				.await
+				.unwrap();
+				send.send(Ok(
+					serde_json::json!({"id":id,"result":{"data":rows,"nextCursor":null}}),
+				))
+				.await
+				.unwrap();
+			};
+			let (result, ()) = tokio::join!(simulations::search_sample(&client, "local"), server);
+
+			assert_eq!(result.is_ok(), expected);
+		}
 	}
 
 	#[tokio::test]

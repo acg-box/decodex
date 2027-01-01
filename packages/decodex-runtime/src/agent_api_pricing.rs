@@ -1,6 +1,7 @@
 //! Cached official API prices. Price reads never delay conversation startup or send.
-mod estimate;
 pub(crate) mod speed;
+
+mod estimate;
 
 pub(crate) use estimate::{calculate, calculate_turns};
 
@@ -12,14 +13,23 @@ use std::{
 	time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use reqwest::{Client, redirect::Policy};
-use serde::{Deserialize, Serialize};
+use reqwest::{Client, StatusCode, redirect::Policy};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::{sync::Mutex, task};
 
 pub(crate) const SOURCE: &str = "https://developers.openai.com/api/docs/pricing.md";
 
 const MAX_BYTES: usize = 262_144;
 const DAY_MICROS: i64 = 86_400_000_000;
+
+pub(crate) trait PriceSource:
+	Clone + Serialize + DeserializeOwned + Send + Sync + 'static
+{
+	const INTERVAL: i64;
+	fn bundled() -> Self;
+	fn checked_at(&self) -> Option<i64>;
+	fn fetch(client: &Client) -> impl Future<Output = Option<Self>> + Send;
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Catalog {
@@ -115,22 +125,6 @@ impl Catalog {
 	}
 }
 
-/// Integer USD micros per million tokens: input, cached, 30m write, 12h write, output.
-#[derive(Clone, Deserialize, Serialize)]
-pub(crate) struct Rates {
-	pub short: [Option<u64>; 5],
-	pub long: Option<[Option<u64>; 5]>,
-}
-
-pub(crate) trait PriceSource:
-	Clone + Serialize + serde::de::DeserializeOwned + Send + Sync + 'static
-{
-	const INTERVAL: i64;
-	fn bundled() -> Self;
-	fn checked_at(&self) -> Option<i64>;
-	fn fetch(client: &Client) -> impl Future<Output = Option<Self>> + Send;
-}
-
 impl PriceSource for Catalog {
 	const INTERVAL: i64 = DAY_MICROS;
 
@@ -148,12 +142,22 @@ impl PriceSource for Catalog {
 	}
 }
 
+/// Integer USD micros per million tokens: input, cached, 30m write, 12h write, output.
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Rates {
+	pub short: [Option<u64>; 5],
+	pub long: Option<[Option<u64>; 5]>,
+}
+
 #[derive(Clone)]
 pub(crate) struct Prices<T = Catalog> {
 	path: PathBuf,
 	state: Arc<Mutex<State<T>>>,
 }
-impl<T: PriceSource> Prices<T> {
+impl<T> Prices<T>
+where
+	T: PriceSource,
+{
 	pub(crate) fn new(path: PathBuf) -> Self {
 		Self {
 			path,
@@ -179,8 +183,8 @@ impl<T: PriceSource> Prices<T> {
 				}
 
 				let catalog: T = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-
 				let checked = catalog.checked_at()?;
+
 				(checked > 0 && checked <= now()).then_some((catalog, checked))
 			})
 			.await
@@ -279,9 +283,11 @@ fn client() -> Option<Client> {
 
 async fn markdown(client: &Client, url: &str) -> Option<String> {
 	let mut response = client.get(url).send().await.ok()?;
-	if response.status() != reqwest::StatusCode::OK {
+
+	if response.status() != StatusCode::OK {
 		return None;
 	}
+
 	let mut bytes = Vec::new();
 
 	while let Some(chunk) = response.chunk().await.ok()? {
@@ -297,9 +303,14 @@ async fn markdown(client: &Client, url: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-	use std::fs;
+	use std::{
+		fs,
+		sync::atomic::{AtomicUsize, Ordering},
+	};
 
-	use crate::agent_api_pricing::{self, Catalog, Prices};
+	use tokio::{task, time};
+
+	use crate::agent_api_pricing::{self, Catalog, PriceSource, Prices};
 
 	#[test]
 	fn official_price_columns_preserve_speed_context_and_decimal_precision() {
@@ -323,11 +334,11 @@ mod tests {
 
 	#[tokio::test]
 	async fn unsuccessful_refresh_preserves_the_last_valid_cache_and_backs_off() {
-		use super::{PriceSource, now};
-		use std::sync::atomic::{AtomicUsize, Ordering};
 		static CALLS: AtomicUsize = AtomicUsize::new(0);
-		#[derive(Clone, serde::Serialize, serde::Deserialize)]
+
+		#[derive(Clone, serde::Deserialize, serde::Serialize)]
 		struct Offline(i64);
+
 		impl PriceSource for Offline {
 			const INTERVAL: i64 = 1;
 
@@ -341,25 +352,31 @@ mod tests {
 
 			async fn fetch(_: &reqwest::Client) -> Option<Self> {
 				CALLS.fetch_add(1, Ordering::Relaxed);
+
 				None
 			}
 		}
 
 		let dir = tempfile::tempdir().unwrap();
 		let path = dir.path().join("old.json");
-		let last = now() - 100;
+		let last = agent_api_pricing::now() - 100;
 		let bytes = serde_json::to_vec(&Offline(last)).unwrap();
+
 		fs::write(&path, &bytes).unwrap();
+
 		let prices = Prices::<Offline>::new(path.clone());
 		let (first, second) = tokio::join!(prices.snapshot(), prices.snapshot());
+
 		assert_eq!((first.0, second.0), (last, last));
-		tokio::time::timeout(std::time::Duration::from_secs(5), async {
+
+		time::timeout(std::time::Duration::from_secs(5), async {
 			while prices.state.lock().await.refreshing {
-				tokio::task::yield_now().await;
+				task::yield_now().await;
 			}
 		})
 		.await
 		.unwrap();
+
 		assert_eq!(prices.snapshot().await.0, last);
 		assert_eq!(CALLS.load(Ordering::Relaxed), 1);
 		assert!(prices.state.lock().await.next_refresh >= last + 3_600_000_000);

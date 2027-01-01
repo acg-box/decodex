@@ -1,4 +1,4 @@
-use super::{
+use crate::work::relations::{
 	FRAME_INSET, Graph,
 	card::{self, AVATAR_ZOOM, Layout, MAX_ZOOM, MIN_ZOOM},
 	groups,
@@ -9,18 +9,6 @@ pub(super) struct Camera {
 	pub zoom: f32,
 	pub pan: (f32, f32),
 }
-impl Default for Camera {
-	fn default() -> Self {
-		Self { zoom: 1., pan: (0., 0.) }
-	}
-}
-#[derive(Clone, Copy)]
-pub(super) enum Target<'a> {
-	All,
-	Team(&'a str),
-	Project(&'a str),
-}
-
 impl Camera {
 	pub fn center(&mut self, anchor: (f32, f32), size: (f32, f32)) {
 		self.pan = (size.0 / 2. - anchor.0 * self.zoom, size.1 / 2. - anchor.1 * self.zoom);
@@ -33,14 +21,17 @@ impl Camera {
 			let inset = FRAME_INSET.min(size / 8.);
 			let min = inset - start * self.zoom;
 			let max = size - inset - end * self.zoom;
+
 			if min > max { (min + max) / 2. } else { pan.clamp(min, max) }
 		};
+
 		self.pan = (adjust(self.pan.0, left, right, w), adjust(self.pan.1, top, bottom, h));
 	}
 
 	pub fn zoom_around(&mut self, next: f32, center: (f32, f32)) {
 		let old = self.zoom;
 		let next = next.clamp(MIN_ZOOM, MAX_ZOOM);
+
 		self.pan = (
 			center.0 - (center.0 - self.pan.0) * next / old,
 			center.1 - (center.1 - self.pan.1) * next / old,
@@ -58,9 +49,11 @@ impl Camera {
 		if w < 1. || h < 1. {
 			return;
 		}
+
 		// A resized Dock with a two-line legend can be shorter than 48 points.
 		// Scale the inset there and keep the origin in the current viewport.
 		let inset_y = FRAME_INSET.min(h / 8.);
+
 		for zoom in [1., 0.6, AVATAR_ZOOM, MIN_ZOOM] {
 			let layout = Layout::new(zoom.min(max_zoom));
 			// Fit the point representation against its own footprint. Reserving
@@ -97,6 +90,19 @@ impl Camera {
 		}
 	}
 }
+
+impl Default for Camera {
+	fn default() -> Self {
+		Self { zoom: 1., pan: (0., 0.) }
+	}
+}
+#[derive(Clone, Copy)]
+pub(super) enum Target<'a> {
+	All,
+	Team(&'a str),
+	Project(&'a str),
+}
+
 fn frame_bounds(graph: &Graph, target: Target<'_>) -> Option<[f32; 4]> {
 	if let Target::Project(project) = target {
 		let scope = graph.scopes.iter().find(|scope| scope.id == project)?;
@@ -147,27 +153,37 @@ fn union(a: card::Rect, b: card::Rect) -> card::Rect {
 
 #[cfg(test)]
 mod tests {
-	use super::*;
+	use crate::work::relations::camera::Camera;
+
 	#[test]
 	fn expansion_keeps_the_anchor_in_view_without_changing_scale() {
 		let mut camera = Camera { zoom: 0.44, pan: (103., -117.) };
 		let target = (524., 200.);
+
 		for size in [(995., 840.), (621., 190.)] {
 			camera.center(target, size);
+
 			assert_eq!(camera.zoom, 0.44);
 			assert!((camera.pan.0 + target.0 * camera.zoom - size.0 / 2.).abs() < 0.01);
 			assert!((camera.pan.1 + target.1 * camera.zoom - size.1 / 2.).abs() < 0.01);
 		}
 	}
+
 	#[test]
 	fn an_inspector_or_a_keyboard_pick_reveals_the_selection_without_resetting_zoom() {
 		let mut camera = Camera { zoom: 0.5, pan: (-150., -75.) };
 		let viewport = (400., 180.);
+
 		camera.reveal([200., 160., 460., 240.], viewport);
+
 		assert_eq!(camera.pan, (-84., -64.));
-		camera.reveal([100., 50., 2200., 800.], viewport);
+
+		camera.reveal([100., 50., 2_200., 800.], viewport);
+
 		assert_eq!(camera.pan, (-375., -122.5));
-		camera.reveal([1000., 340., 1260., 390.], viewport);
+
+		camera.reveal([1_000., 340., 1_260., 390.], viewport);
+
 		assert_eq!(camera.pan, (-375., -122.5));
 		assert_eq!(camera.zoom, 0.5);
 	}
@@ -178,7 +194,9 @@ mod tests {
 		let point = (500., 237.);
 		let world =
 			((point.0 - camera.pan.0) / camera.zoom, (point.1 - camera.pan.1) / camera.zoom);
+
 		camera.zoom_around(0.2, point);
+
 		assert!((camera.pan.0 + world.0 * camera.zoom - point.0).abs() < 0.01);
 		assert!((camera.pan.1 + world.1 * camera.zoom - point.1).abs() < 0.01);
 	}

@@ -20,23 +20,6 @@ const PAGE_SIZE: usize = 100;
 const MAX_TURN_ITEMS: usize = MAX_PAGES * PAGE_SIZE;
 const MAX_ITEM_PAGES: usize = MAX_TURN_ITEMS.div_ceil(HISTORY_ITEM_PAGE_SIZE);
 
-/// Follow the native display decision. A missing decision on a moderated answer
-/// or an unsupported display version cannot authorize its text.
-pub fn answer_is_visible(moderation: &Value) -> bool {
-	let display = &moderation["display"];
-
-	moderation.is_null()
-		|| (display.is_null() && moderation["moderated"] == false)
-		|| (display["version"] == 1 && display["mode"] == "show")
-}
-
-/// Keep the item identity and position even if Codex withholds its text.
-pub fn assistant_text(item: &Value) -> Option<&str> {
-	let text = item["text"].as_str()?;
-
-	Some(if answer_is_visible(&item["moderation"]) { text } else { "" })
-}
-
 /// Match an ordered item stream to native turn headers, including empty turns.
 /// Callers impose a deadline on the complete read and can stop at a turn boundary.
 pub struct ThreadMessageItems<'a> {
@@ -153,6 +136,47 @@ impl ThreadMessageItems<'_> {
 		}
 
 		Ok(())
+	}
+}
+
+#[derive(Default)]
+struct Pages {
+	cursor: Option<String>,
+	seen: HashSet<String>,
+	cursor_bytes: usize,
+}
+impl Pages {
+	fn advance(&mut self, page: &Value) -> Result<bool, ClientError> {
+		let more = self.advance_cursor(page)?;
+
+		if self.seen.len() >= MAX_PAGES {
+			return Err(ClientError::CapacityExceeded);
+		}
+
+		Ok(more)
+	}
+
+	// Streamed turns have separate page limits but share cursor-cycle detection.
+	fn advance_cursor(&mut self, page: &Value) -> Result<bool, ClientError> {
+		match page.get("nextCursor") {
+			Some(Value::Null) => Ok(false),
+			Some(Value::String(next)) if !next.is_empty() => {
+				if !self.seen.insert(next.clone()) {
+					return Err(ClientError::InvalidFrame);
+				}
+
+				self.cursor_bytes += next.len() + mem::size_of::<String>();
+
+				if self.cursor_bytes > MAX_FRAME_BYTES {
+					return Err(ClientError::CapacityExceeded);
+				}
+
+				self.cursor = Some(next.clone());
+
+				Ok(true)
+			},
+			_ => Err(ClientError::InvalidFrame),
+		}
 	}
 }
 
@@ -297,10 +321,12 @@ impl AppServerClient {
 
 			for turn in &mut turns {
 				items.load(turn).await?;
+
 				charge(turn, &mut budget)?;
 			}
 
 			items.finish()?;
+
 			transcript::render(&turns)
 		})
 		.await
@@ -563,45 +589,21 @@ impl AppServerClient {
 	}
 }
 
-#[derive(Default)]
-struct Pages {
-	cursor: Option<String>,
-	seen: HashSet<String>,
-	cursor_bytes: usize,
+/// Follow the native display decision. A missing decision on a moderated answer
+/// or an unsupported display version cannot authorize its text.
+pub fn answer_is_visible(moderation: &Value) -> bool {
+	let display = &moderation["display"];
+
+	moderation.is_null()
+		|| (display.is_null() && moderation["moderated"] == false)
+		|| (display["version"] == 1 && display["mode"] == "show")
 }
-impl Pages {
-	fn advance(&mut self, page: &Value) -> Result<bool, ClientError> {
-		let more = self.advance_cursor(page)?;
 
-		if self.seen.len() >= MAX_PAGES {
-			return Err(ClientError::CapacityExceeded);
-		}
+/// Keep the item identity and position even if Codex withholds its text.
+pub fn assistant_text(item: &Value) -> Option<&str> {
+	let text = item["text"].as_str()?;
 
-		Ok(more)
-	}
-
-	// Streamed turns have separate page limits but share cursor-cycle detection.
-	fn advance_cursor(&mut self, page: &Value) -> Result<bool, ClientError> {
-		match page.get("nextCursor") {
-			Some(Value::Null) => Ok(false),
-			Some(Value::String(next)) if !next.is_empty() => {
-				if !self.seen.insert(next.clone()) {
-					return Err(ClientError::InvalidFrame);
-				}
-
-				self.cursor_bytes += next.len() + mem::size_of::<String>();
-
-				if self.cursor_bytes > MAX_FRAME_BYTES {
-					return Err(ClientError::CapacityExceeded);
-				}
-
-				self.cursor = Some(next.clone());
-
-				Ok(true)
-			},
-			_ => Err(ClientError::InvalidFrame),
-		}
-	}
+	Some(if answer_is_visible(&item["moderation"]) { text } else { "" })
 }
 
 fn validate_thread(history: &Value, thread: &str) -> Result<(), ClientError> {
@@ -758,6 +760,7 @@ mod tests {
 		assert!(text.contains("wc notes\n20 lines"));
 		assert_eq!(requests[2]["params"]["cursor"], "older");
 		assert_eq!(requests[4]["params"]["cursor"], "next");
+
 		for request in &requests[3..] {
 			assert_eq!(request["params"]["sortDirection"], "asc");
 			assert_eq!(request["params"]["deferImages"], true);

@@ -13,24 +13,6 @@ use decodex_protocol::{
 	PromptInputUpload, PromptInputUploadStatus,
 };
 
-// The local queue can be visible until the native timeline takes over.
-// Dispatch reads the canonical input, never this bounded display text.
-fn edited_preview(parts: &[Value]) -> String {
-	let mut chars = parts
-		.iter()
-		.filter_map(|part| part.get("text").and_then(Value::as_str))
-		.enumerate()
-		.flat_map(|(i, text)| (i > 0).then_some('\n').into_iter().chain(text.chars()));
-	let mut preview: String = chars.by_ref().take(2_000).collect();
-	if preview.trim().is_empty() {
-		return "Edited message".into();
-	}
-	if chars.next().is_some() {
-		preview.push('…');
-	}
-	preview
-}
-
 impl AgentHost {
 	pub(crate) async fn prompt_send_status(
 		&self,
@@ -187,6 +169,26 @@ impl AgentHost {
 	}
 }
 
+// The local queue can be visible until the native timeline takes over.
+// Dispatch reads the canonical input, never this bounded display text.
+fn edited_preview(parts: &[Value]) -> String {
+	let mut chars = parts
+		.iter()
+		.filter_map(|part| part.get("text").and_then(Value::as_str))
+		.enumerate()
+		.flat_map(|(i, text)| (i > 0).then_some('\n').into_iter().chain(text.chars()));
+	let mut preview: String = chars.by_ref().take(2_000).collect();
+
+	if preview.trim().is_empty() {
+		return "Edited message".into();
+	}
+	if chars.next().is_some() {
+		preview.push('…');
+	}
+
+	preview
+}
+
 fn source(upload: &PromptInputUpload) -> Result<AgentPromptUpload, AgentHostError> {
 	if !upload.is_valid() {
 		return Err("Invalid prompt upload".into());
@@ -204,18 +206,26 @@ fn source(upload: &PromptInputUpload) -> Result<AgentPromptUpload, AgentHostErro
 
 #[cfg(test)]
 mod tests {
-	use super::edited_preview;
-	use serde_json::json;
+	use crate::agent_host::prompt_upload;
 
 	#[test]
 	fn queued_edits_show_only_the_message_and_mark_actual_truncation() {
-		let text = |value: &str| json!({"type": "text", "text": value});
-		let image = json!({"type": "localImage", "path": "/private/image.png"});
-		assert_eq!(edited_preview(&[text("Sunday at 19:00")]), "Sunday at 19:00");
-		assert_eq!(edited_preview(&[text("First"), image.clone(), text("Next")]), "First\nNext");
-		assert_eq!(edited_preview(&[image]), "Edited message");
+		let text = |value: &str| serde_json::json!({"type": "text", "text": value});
+		let image = serde_json::json!({"type": "localImage", "path": "/private/image.png"});
+
+		assert_eq!(prompt_upload::edited_preview(&[text("Sunday at 19:00")]), "Sunday at 19:00");
+		assert_eq!(
+			prompt_upload::edited_preview(&[text("First"), image.clone(), text("Next")]),
+			"First\nNext"
+		);
+		assert_eq!(prompt_upload::edited_preview(&[image]), "Edited message");
+
 		let limit = "湾".repeat(2_000);
-		assert_eq!(edited_preview(&[text(&limit)]), limit);
-		assert_eq!(edited_preview(&[text(&limit), text("more")]), format!("{limit}…"));
+
+		assert_eq!(prompt_upload::edited_preview(&[text(&limit)]), limit);
+		assert_eq!(
+			prompt_upload::edited_preview(&[text(&limit), text("more")]),
+			format!("{limit}…")
+		);
 	}
 }

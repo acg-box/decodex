@@ -17,12 +17,12 @@ pub use self::{
 use std::{
 	collections::BTreeMap,
 	fs,
+	io::Write,
 	path::{Path, PathBuf},
 };
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
-
 use tempfile::NamedTempFile;
 
 /// Result of component acquisition or validation, with a user-readable failure.
@@ -62,11 +62,14 @@ impl RuntimeLock {
 		self.validate()?;
 
 		let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+
 		fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+
 		let mut output = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
 
 		serde_json::to_writer_pretty(&mut output, self).map_err(|e| e.to_string())?;
-		std::io::Write::write_all(&mut output, b"\n").map_err(|e| e.to_string())?;
+		Write::write_all(&mut output, b"\n").map_err(|e| e.to_string())?;
+
 		output.as_file().sync_all().map_err(|e| e.to_string())?;
 		output.persist(path).map_err(|e| e.to_string())?;
 
@@ -107,6 +110,7 @@ impl RuntimeLock {
 			{
 				return Err("Unsupported Codex platform or invalid protocol fingerprint.".into());
 			}
+
 			let url = pin::asset_url(&self.tag, platform);
 
 			if target.url != url || !hex(&target.sha256, 64) || !hex(&target.executable_sha256, 64)
@@ -196,7 +200,7 @@ fn hex(value: &str, length: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use crate::{BTreeMap, Path, RuntimeLock, RuntimeTarget};
+	use crate::{BTreeMap, Path, RuntimeLock, RuntimeTarget, pin};
 
 	pub(super) fn release() -> RuntimeLock {
 		RuntimeLock {
@@ -250,6 +254,7 @@ mod tests {
 		assert!(invalid.validate().is_err());
 
 		let mut malformed = serde_json::to_value(release()).unwrap();
+
 		malformed["source"] = serde_json::json!({"url":"file:///tmp/unverified"});
 
 		assert!(RuntimeLock::parse(&serde_json::to_vec(&malformed).unwrap()).is_err());
@@ -262,6 +267,7 @@ mod tests {
 		let candidate = release();
 
 		candidate.write(&path).unwrap();
+
 		assert_eq!(RuntimeLock::read(&path).unwrap(), candidate);
 	}
 
@@ -272,19 +278,29 @@ mod tests {
 			lock.version = version.into();
 			lock.tag = format!("rust-v{version}");
 			lock.targets.values_mut().next().unwrap().url =
-				crate::pin::asset_url(&lock.tag, crate::platform());
+				pin::asset_url(&lock.tag, crate::platform());
 		};
+
 		set_version(&mut daily, "0.181.0-alpha.23");
+
 		assert!(daily.validate_release(&daily).is_ok());
+
 		let mut formal = daily.clone();
+
 		formal.preserves_upstream_commit = Some(daily.upstream_commit.clone());
+
 		for version in ["0.180.0", "0.181.0-alpha.24", "0.181.0+local.123"] {
 			set_version(&mut formal, version);
+
 			assert!(formal.validate_release(&daily).is_err());
 		}
+
 		set_version(&mut formal, "0.181.0");
+
 		assert!(formal.validate_release(&daily).is_ok());
+
 		formal.preserves_upstream_commit = None;
+
 		assert!(formal.validate_release(&daily).is_err());
 	}
 
@@ -298,9 +314,13 @@ mod tests {
 		assert_ne!(first.directory(Path::new("/cache")), second.directory(Path::new("/cache")));
 		assert!(first.validate_release(&first).is_ok());
 		assert!(second.validate_release(&first).is_err());
+
 		second.preserves_upstream_commit = Some(first.upstream_commit.clone());
+
 		assert!(second.validate_release(&first).is_ok());
+
 		second.preserves_upstream_commit = Some("c".repeat(40));
+
 		assert!(second.validate_release(&first).is_err());
 	}
 }

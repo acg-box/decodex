@@ -4,7 +4,7 @@ use zeroize::Zeroizing;
 use crate::{
 	AccountCommandKind, AccountCommandReceiptClaim, AccountLifecycleMutationOutcome,
 	AccountOperationPreparation, CodexAccountCapabilityAttestation, CommandIdentity, CredentialKey,
-	CredentialRecord, RoutingControlOutcome, SqliteStore, error, tests::bound_agent_store,
+	CredentialRecord, RoutingControlOutcome, SqliteStore, error, tests,
 };
 use decodex_core::{
 	AccountId, AccountOperationId, AccountOperationKind, AccountOperationPhase, AccountProvider,
@@ -27,6 +27,7 @@ async fn reset_preserves_pending_and_completed_account_commands_only() {
 		store.reserve_account_command(&pending, switch, "shared", None).await.unwrap(),
 		AccountCommandReceiptClaim::Owned(_)
 	));
+
 	let AccountCommandReceiptClaim::Owned(lease) =
 		store.reserve_account_command(&done, switch, "shared", None).await.unwrap()
 	else {
@@ -51,6 +52,7 @@ async fn reset_preserves_pending_and_completed_account_commands_only() {
 	let removed = store.clear_development_data().await.unwrap();
 
 	drop(store);
+
 	let reopened = SqliteStore::open_test(&path).unwrap();
 
 	assert!(matches!(
@@ -110,6 +112,7 @@ async fn write_credential(
 		store.prepare_account_operation(&preparation).await.unwrap(),
 		AccountLifecycleMutationOutcome::Applied(_)
 	));
+
 	let record = CredentialRecord {
 		key: CredentialKey {
 			account_id: account.to_string(),
@@ -125,10 +128,12 @@ async fn write_credential(
 
 	if existing.is_some() {
 		let previous = store.read_credential(account.as_str()).unwrap();
+
 		store.rotate_credential(&previous.key, record).unwrap();
 	} else {
 		store.create_credential(record).unwrap();
 	}
+
 	for (from, to) in [
 		(AccountOperationPhase::Prepared, AccountOperationPhase::StoreApplied),
 		(AccountOperationPhase::StoreApplied, AccountOperationPhase::Committed),
@@ -146,7 +151,7 @@ async fn write_credential(
 async fn reset_preserves_both_accounts_and_allows_oauth_refresh_after_reopen() {
 	let dir = tempfile::tempdir().unwrap();
 	let path = dir.path().join("accounts.sqlite3");
-	let store = bound_agent_store(&path).await;
+	let store = tests::bound_agent_store(&path).await;
 	let oauth = AccountId::new("10000000-0000-4000-8000-000000000001").unwrap();
 	let pat = AccountId::new("10000000-0000-4000-8000-000000000002").unwrap();
 	let initial = write_credential(&store, &oauth, CredentialStoreSchemaVersion::V1).await;
@@ -159,6 +164,7 @@ async fn reset_preserves_both_accounts_and_allows_oauth_refresh_after_reopen() {
 		store.set_account_order(revision, &order).await.unwrap(),
 		RoutingControlOutcome::Updated { .. }
 	));
+
 	store
 		.attest_codex_account_capability(&CodexAccountCapabilityAttestation {
 			build_identity: "fixture".into(),
@@ -170,6 +176,7 @@ async fn reset_preserves_both_accounts_and_allows_oauth_refresh_after_reopen() {
 		})
 		.await
 		.unwrap();
+
 	let before = store.read_account_registry_snapshot(2).await.unwrap();
 	let records = order.each_ref().map(|id| store.read_credential(id.as_str()).unwrap());
 
@@ -195,22 +202,29 @@ async fn reset_preserves_both_accounts_and_allows_oauth_refresh_after_reopen() {
 		user_hold: false,
 		assessment: None,
 	};
+
 	store
 		.apply_work_command("work".into(), "assign".into(), WorkCommand::Assign { work }, true)
 		.await
 		.unwrap();
+
 	assert_eq!(store.development_native_threads().await.unwrap(), ["thread"]);
+
 	let removed = store.clear_development_data().await.unwrap();
 
 	drop(store);
+
 	let reopened = SqliteStore::open_test(&path).unwrap();
 
 	assert!(reopened.development_native_threads().await.unwrap().is_empty());
 	assert!(reopened.work_portfolio(None).await.unwrap().works.is_empty());
+
 	for table in ["agent_inbox_events", "works", "work_commands", "work_requirements"] {
 		assert_eq!(removed[table], 1, "{table}");
 	}
+
 	assert_eq!(reopened.read_account_registry_snapshot(2).await.unwrap(), before);
+
 	for (account, original) in before.0.iter().zip(records) {
 		assert!(
 			reopened
@@ -218,6 +232,7 @@ async fn reset_preserves_both_accounts_and_allows_oauth_refresh_after_reopen() {
 				.await
 				.unwrap()
 		);
+
 		let restored = reopened.read_credential(account.account_id.as_str()).unwrap();
 
 		assert_eq!(restored.key, original.key);
