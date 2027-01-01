@@ -6,7 +6,7 @@ tags: ["decodex", "architecture"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T11:11:53.677Z
 sources:
   - id: openwiki-source-afbe0bf0241c9df872f71b0c
     resource: repo://apps/decodex-publisher/README.md
@@ -34,7 +34,9 @@ sources:
     resource: repo://site/package-lock.json
   - id: openwiki-source-cb47fe9c0d47072a7555387e
     resource: repo://site/package.json
-generated: { by: "codex", at: "2026-12-18T15:43:14.209Z" }
+  - id: openwiki-source-2e6fe030dac0fa4ae34a9b22
+    resource: repo://site/README.md
+generated: { by: "codex", at: "2027-01-01T11:11:53.677Z" }
 ---
 
 > Current boundary rechecked: Radar and Publisher remain auxiliary CLIs in the Rust workspace. The retirement of built-in repository/PR orchestration does not remove these tools or grant them Chief product-state authority. Checked-in automation definitions are desired state, not proof that a host scheduler is running. See [Wiki maintenance](../operations/wiki-maintenance.md) for documentation freshness.
@@ -137,6 +139,12 @@ peer contract to select TypeScript 7. The manifest and lockfile define the curre
 graph. Historical dependency execution is retained in the `workspace_dependencies`
 receipt in the [evidence index](../../automations/upstream/retained-evidence.json).
 The current Codex runtime qualification has a narrower scope.
+
+SVGO 4.1.0 requests `css-select` 6. The site overrides it with 7.0 to use
+`domutils` 4 and clear the advisories for version 3. When you update SVGO,
+try removing this override and regenerate the lockfile. Remove it if the
+audit stays clean and SVGO still applies a rule such as `g > path.mark`
+only to matching paths.
 
 Run `cargo make audit-node`, `cargo make build-node` and `cargo make typecheck`
 from the repository root. The type check runs `astro check` in `site/`. Acquisition disables
