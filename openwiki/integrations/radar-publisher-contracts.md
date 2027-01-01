@@ -21,10 +21,12 @@ sources:
     resource: repo://site/astro.config.mjs
   - id: openwiki-source-cb47fe9c0d47072a7555387e
     resource: repo://site/package.json
+  - id: openwiki-source-2e6fe030dac0fa4ae34a9b22
+    resource: repo://site/README.md
 generated: { by: "codex", at: "2026-10-31T17:07:05.970Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T11:11:53.677Z
 ---
 
 > Current boundary rechecked: Radar and Publisher remain auxiliary CLIs in the Rust workspace. The retirement of built-in repository/PR orchestration does not remove these tools or grant them Chief product-state authority. Checked-in automation definitions are desired state, not proof that a host scheduler is running. See [Wiki maintenance](../operations/wiki-maintenance.md) for documentation freshness.
