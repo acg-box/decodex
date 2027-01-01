@@ -985,7 +985,7 @@ fn prepare_identity_recovery(
 
 	if attempt.post_id.is_some()
 		|| attempt.verified_user_id.is_some()
-		|| attempt.calls.as_slice().last().is_none_or(|call| {
+		|| attempt.calls.last().is_none_or(|call| {
 			!matches!(call.operation.as_str(), "identity_read" | "identity_read_reconcile")
 				|| !matches!(call.status.as_str(), "inflight" | "failed" | "invalid" | "uncertain")
 		})
