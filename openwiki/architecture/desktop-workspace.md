@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T08:54:53.877Z
+    at: 2027-01-01T11:45:34.955Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2027-01-01T08:54:53.877Z" }
+generated: { by: "codex", at: "2027-01-01T11:45:34.955Z" }
 ---
 
 # Desktop workspace and native glass
@@ -310,9 +310,9 @@ Choose **Settings → Agents → Conversations → Default permissions** to chan
 
 ## Menu focus and account motion
 
-AppKit loads the 22-point template for the menu bar. NSH 0.11 fits tray icons into 18 points, which reduces the size of this artwork. Only the status item and its context menu need this AppKit integration. NSH owns the account popup and navigation.
+AppKit loads the 22-point template for the menu bar. NSH fits tray icons into 18 points, which reduces the size of this artwork. Only the status item and its context menu need this AppKit integration. NSH owns the account popup and navigation.
 
-Use the native reopen handler with NSH 0.11.1 or a compatible patch release. Close the main window, then reopen the app from the Dock. Only the workspace should appear. In the account popup, each glass card casts its own shadow. Keep the transparent window shadow off. A second shadow traces the card edges and leaves dark lines across the gaps on light backgrounds.
+The Native Shell 0.12 reopen handler shows the workspace. Close the main window, then reopen the app from the Dock. Only the workspace should appear. In the account popup, each glass card casts its own shadow. Keep the transparent window shadow off. A second shadow traces the card edges and leaves dark lines across the gaps on light backgrounds.
 
 Keep the account header visible when the menu bar roster scrolls. Use the [account routing guide](../operations/accounts-and-routing.md) to check changes to account selection. The service owns credentials and command receipts.
 

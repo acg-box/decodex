@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T11:45:34.955Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -175,7 +175,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-338a8cbb74474ac05ddf3337
     resource: repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-01T11:45:34.955Z" }
 ---
 
 # Conversation presentation and motion
@@ -247,6 +247,12 @@ Use the rail at the right edge to move through the conversation. Drag it to scro
 ## Side chat tabs
 
 To ask a follow-up here, select text in a reply and choose **Quote**. This adds the passage after any notes in your draft and returns focus to the editor. The selection menu also offers **Quote in this chat** and **Ask in side chat** when available. Neither action sends the draft.
+
+Native Shell 0.12 replaces the system menu when the reply has custom actions.
+Include the native **Copy** and **Select All** roles in that menu. If no
+reply action is available, let the system supply the menu. Check that the
+floating button and the menu each add the selected text once after any
+existing notes.
 
 The header keeps the source and its Side chats together. A closed tab can be reopened from saved branches. Asking about a selected passage opens a draft with a bounded quote. Review the text before sending. Ordinary native forks carry the reported source settings. An explicit verified provider change leaves model defaults to the target provider.
 
