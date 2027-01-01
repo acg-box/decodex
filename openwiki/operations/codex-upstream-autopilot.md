@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -70,7 +70,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Codex upstream maintenance
@@ -301,3 +301,23 @@ The automation directory's `state.json` owns the current reviewed cursor, next u
 ## Project and Work delivery evidence
 
 The stable contract catalog has a separate `retained_project_agent_work` qualification for the direct schema56/protocol3 change and global Guardian. It records exact source, artifact/helper/schema identities, reusable tests, executed counts and unmeasured limits. It does not advance the upstream source-review cursor. Its original source and synthetic qualification does not certify an installed app. The separate `installed_acceptance` entry binds later authorized local development acceptance to its own signed application identity and measured limits; it does not authorize release or a runtime-baseline change. The accepted private Review Details decision is implemented; unrelated optional proposals keep their recorded decisions. The supported Codex app automation readback owns the actual schedule status; earlier native duty acceptance remains historical. A product receipt does not prove that the schedule is paused or authorize activation. Reconcile delivered changes with current main and pending native receipts; resuming a paused schedule still requires explicit user authorization.
+
+## Compare native behavior before replacement
+
+- For Codex-backed behavior, inspect the relevant official `openai/codex` source,
+  protocol schema, and tests before implementing a local replacement.
+- Record the upstream commit and distinguish upstream main from capabilities in
+  the installed Codex binary. Generate schemas from that binary to verify support.
+- Check official Codex packages on every review, even when the source cursor
+  is current. Follow the [package policy](codex-upstream-autopilot.md).
+  Compare native `model/list` efforts and tiers on the same account and
+  provider when the version or catalog changes. Keep gaps pending until
+  verified. Preserve the OpenAI signature and version.
+- Reuse native conversation, usage, context, recovery, and agent capabilities when
+  supported. Keep Decodex-specific presentation and coordination in this repository.
+- When upstream changes [usage refresh](accounts-and-routing.md#usage-refresh)
+  or [model discovery](../workflows/models-and-settings.md#model-catalog-and-startup),
+  compare the official client triggers and intervals. Update the retained tests
+  and owning page together. Keep inactive accounts on a slower schedule.
+- Keep reference checkouts out of tracked application sources. Do not execute
+  upstream setup scripts merely to read source or compare protocols.

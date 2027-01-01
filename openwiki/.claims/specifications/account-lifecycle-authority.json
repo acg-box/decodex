@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b4e69763011c517f73bb99f72accdd198c1c177cf94ce120dd21e35d09acfdfc",
+  "pageVersion": "sha256:99ba82742d7baffb9c5a5390826d3c1d7dfbf7ffe3ed7fe141a9991e3d39ea31",
   "claims": [
     {
-      "id": "claim_d7063028d6a742dfa815d671fa660272",
+      "id": "claim_b6e676cf55cf4bb39f767485819da466",
       "statement": "SwitchCodexAccount changes the shared sign-in without changing automatic routing. The service rejects the legacy RouteAccount command and checks for a live owner or a changed source before it replaces the file.",
       "evidence": [
         {
@@ -29,7 +29,7 @@
       ]
     },
     {
-      "id": "claim_f8c6d3a7f9674b7cb7dbba5618c43deb",
+      "id": "claim_38583c991a57445a8710430303977624",
       "statement": "Passive observation requires two matching file samples and the exact credential of one known account. The service samples the file after a successful write. A verified exact read also contributes a sample, including when the target was already current. A change requires another matching sample. This lets an open menu show a confirmed switch without waiting for a second opening. Passive observation never imports an unfamiliar credential.",
       "evidence": [
         {
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "id": "claim_f9e30bb6ea9948e79759fc010053f9b4",
+      "id": "claim_ab022a77d49e479ab1c4941d2a41fb76",
       "statement": "A Decodex refresh of the exact projected family captures the shared source version, conditionally mirrors its successor, and adopts a valid non-older Codex winner after source drift without making a second provider refresh.",
       "evidence": [
         {
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "id": "claim_c61aea0d2e524e149f408fdebf6472cf",
+      "id": "claim_d4925fbc39474438ac878b0eebf337c5",
       "statement": "A refresh callback can use a newer credential from the same provider only if the account revision has not regressed and the generation has its exact binding in Starting or Ready.",
       "evidence": [
         {
@@ -83,7 +83,7 @@
       ]
     },
     {
-      "id": "claim_7d593ab52eb2493c9831608219c7942d",
+      "id": "claim_88021d37d80948c285ad8da48a2602aa",
       "statement": "Desktop account controllers apply only authoritative results matching the active session, command identity, idempotency key and protocol, without receiving credentials.",
       "evidence": [
         {
@@ -105,7 +105,7 @@
       ]
     },
     {
-      "id": "claim_765878d8fe204628bd8a0bf63f53f277",
+      "id": "claim_00c6db2ab4f94bc4b0be421278f1f006",
       "statement": "Explicit logout reuses the exact recovery-operation link for known rejected refreshes and records supersession only at commit; pending and ambiguous refreshes remain blocked.",
       "evidence": [
         {
@@ -123,7 +123,7 @@
       ]
     },
     {
-      "id": "claim_1572c10840eb4a328e4853dd612a9b1a",
+      "id": "claim_278af14e221e45bebc5cb2c598c43f10",
       "statement": "Startup verifies the exact current SQLite schema without a historical upgrade chain or destructive reset of an older store.",
       "evidence": [
         {
@@ -133,7 +133,7 @@
       ]
     },
     {
-      "id": "claim_7a2a1ade1a5946ef99a7e23be358a516",
+      "id": "claim_92c495dad4df4f2eb460a2dc17206083",
       "statement": "The service can save a valid successor for an enrolled source after a plan change. It checks the target separately.",
       "evidence": [
         {
@@ -151,7 +151,7 @@
       ]
     },
     {
-      "id": "claim_9e4413f4e83e4a2684bebac3e54935e5",
+      "id": "claim_7b033bf35eb24a5bbc5a0745d4dd5385",
       "statement": "Replacing an external OAuth sign-in requires confirmation tied to the shared file version, target ID and target revision. The service preserves each command result for replay.",
       "evidence": [
         {
@@ -169,7 +169,7 @@
       ]
     },
     {
-      "id": "claim_73646880068d41ccab92cc7dcaf72792",
+      "id": "claim_80900d4d0ccb4b62b8de0129517abf7b",
       "statement": "Shared sign-in replacement uses the local projection and readback. The process test verifies live-owner protection, source-change rejection, revision readback and preservation of the other saved credentials.",
       "evidence": [
         {
@@ -195,7 +195,7 @@
       ]
     },
     {
-      "id": "claim_2f1e2c38073b4ecfa607eb975bd340ac",
+      "id": "claim_7e3a0c4c1f3a4d41b9b9e748c45a4fa7",
       "statement": "A deferred switch can survive a restart. Cancellation must match both the account and the request ID.",
       "evidence": [
         {
@@ -213,7 +213,7 @@
       ]
     },
     {
-      "id": "claim_097ebd27ba1f430bbf9a0680477a0b78",
+      "id": "claim_4734d561fbe043cebab791a4ecd96259",
       "statement": "The native 401 test sends the same refresh callback to a ready generation and a stopping generation in separate runs. The ready process gets the saved successor and resumes the thread after restart. The stopping process gets a refusal and sends no second inference request.",
       "evidence": [
         {
@@ -231,7 +231,7 @@
       ]
     },
     {
-      "id": "claim_ba1807cbbdb149bfbe3cb23f6c28cdbc",
+      "id": "claim_b591813d635f485fa862ecaa80cbd1be",
       "statement": "A workspace ID alone cannot identify a person. A different known user in the same workspace has an independent sign-in. The service can refresh the enrolled user separately. Switching away from the other user requires a new replacement confirmation. If the identity is missing and credentials conflict, the service leaves the sign-in unchanged.",
       "evidence": [
         {
@@ -251,6 +251,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:49:43.277Z"
+    "at": "2027-01-01T06:41:39.431Z"
   }
 }

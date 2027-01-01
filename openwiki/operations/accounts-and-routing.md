@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -115,7 +115,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/conversation.rs
   - id: openwiki-source-16b41f5a82b1013da6e75392
     resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Account routing and recovery
@@ -263,4 +263,4 @@ The retirement regression checks ignored new notifications, no outgoing work and
 
 ## Navigation and evidence
 
-See [account lifecycle authority](../specs/account-lifecycle-authority.md), [login authority](../specs/account-login-authority.md), [weekly activation](quota-activation.md), [Reset Cards](reset-cards.md), and [local database operations](local-database.md).
+See [account lifecycle authority](../specifications/account-lifecycle-authority.md), [login authority](../specifications/account-login-authority.md), [weekly activation](quota-activation.md), [Reset Cards](reset-cards.md), and [local database operations](local-database.md).

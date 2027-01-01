@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3bdd7d7aa3d20fbe941221b72b703c315d7ecb94c1444086561c90f2a7b3095d",
+  "pageVersion": "sha256:28233d0cdf0dafd224667167b1ff20bb1fcd3092eb31274be7fad6a6fac0c8dd",
   "claims": [
     {
-      "id": "claim_2be91f3b07f54663a6f4b76c366b7238",
+      "id": "claim_c20ac3428fba419a9628619cc3878500",
       "statement": "ProcessSupervisor reconciles durable process authority using positive evidence and does not adopt, reacquire or signal restored processes.",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_11e86017a41b40cd9ae9e0d2685e6633",
+      "id": "claim_f5a0ccc0d2144bd5864338c757cf4f4d",
       "statement": "SQLite process transitions and Agent affinity release require valid positive death evidence, including correctly identified prior-boot termination.",
       "evidence": [
         {
@@ -37,6 +37,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:49:43.277Z"
+    "at": "2027-01-01T06:41:39.431Z"
   }
 }

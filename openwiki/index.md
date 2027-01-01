@@ -13,6 +13,7 @@ okf_version: "0.3"
 - [evidence](evidence/)
 - [integrations](integrations/)
 - [operations](operations/)
+- [specifications](specifications/)
 - [specs](specs/)
 - [testing](testing/)
 - [workflows](workflows/)

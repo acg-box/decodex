@@ -3,7 +3,9 @@ type: Reference
 title: "ProcessGeneration authority"
 description: "ProcessGeneration authority"
 tags: ["decodex", "architecture"]
-openwiki_generated: true
+verified:
+  - by: openwiki/0.11.0
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-27c380ffa96297c997395f7f
     resource: repo://packages/decodex-database/src/agent_process.rs
@@ -11,10 +13,7 @@ sources:
     resource: repo://packages/decodex-database/src/process_generations.rs
   - id: openwiki-source-8482fe8b9bd5a7bb57625e44
     resource: repo://packages/decodex-runtime/src/process_supervisor.rs
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
-verified:
-  - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 
