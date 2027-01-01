@@ -5,7 +5,7 @@ description: "Account details disclosure, explicit card confirmation, and durabl
 tags: [decodex, accounts, operations, reset-cards]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T19:18:25.562Z
 sources:
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs

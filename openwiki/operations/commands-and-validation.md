@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T19:18:25.562Z
 sources:
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
@@ -13,6 +13,8 @@ sources:
     resource: repo://apps/decodex-cli/src/agent.rs
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
+  - id: openwiki-source-230c7c1843682509316cd745
+    resource: repo://apps/decodex-cli/tests/account_route_process.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
     resource: repo://apps/decodex-client/examples/workspace.rs
   - id: openwiki-source-8dece1ae1cf3a8ff02a79493
@@ -147,6 +149,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-19ebe537abb8a57fe49cf7f7
     resource: repo://packages/decodex-runtime/src/application.rs
+  - id: openwiki-source-973364d9a37fc84f231cc623
+    resource: repo://packages/decodex-runtime/src/auth_projection.rs
   - id: openwiki-source-9c7c98a123a2279589b58670
     resource: repo://packages/decodex-runtime/src/native_capability_diagnostics.rs
   - id: openwiki-source-d81f2fb660a6722d97626714
@@ -223,7 +227,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-01T19:18:25.562Z" }
 ---
 
 # Commands and validation
@@ -785,6 +789,8 @@ cargo +stable test -p decodex-publisher
 ```
 
 Run `cargo make lint` to apply Clippy fixes package by package and run strict `vstyle tune`. Run `cargo make fmt` to format files. Run `cargo make test` for repository tests. `cargo make check` builds and checks the site and runs the Rust compilation check before these three tasks. Review the diff before you commit. Use `cargo make check-deps` for a separate dependency review. Use the repository lockfiles and managed tools. A missing prerequisite does not authorize a toolchain change.
+
+On macOS, if you set `TMPDIR` for `cargo make check`, use a short, private directory under `$HOME`. The `account_route_process` tests create a temporary home. Account projection rejects any parent directory that permits writes by the group or other users. A private subdirectory of `/private/tmp` still has a writable parent.
 
 The automation test task uses the managed Node version from `site/.nvmrc` and runs checkpoint regressions before the portfolio tests. It checks contiguous publication, stale input, exact replay, explicit archival and read-only inspection. Use the [checkpoint publisher](codex-upstream-autopilot.md#publish-a-checkpoint) for native state changes. Automation-control changes need these affected checks, not a Codex build or app/provider suite.
 
