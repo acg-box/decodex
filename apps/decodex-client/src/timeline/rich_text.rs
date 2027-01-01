@@ -5,6 +5,7 @@ use nsh_base::text_view::{
 	TextViewParts, TextViewRange, mdast, text_view,
 };
 use nsh_core::{
+	desktop::MenuRole,
 	element::desktop::MenuItem,
 	prelude::{
 		AccessibilityRole, Accessible, AdaptiveColor, AnyElement, Bounds, Element, FontWeight,
@@ -158,7 +159,7 @@ pub(super) fn live_response(
 			client.quote_reply(&text);
 		}
 	};
-	// The outer selectable view owns the native menu. Let NSH retain its standard Copy action.
+	// The outer selectable view owns the menu for the entire reply.
 	let selectable = body
 		.element_ref(&document)
 		.selectable(true)
@@ -174,7 +175,7 @@ pub(super) fn live_response(
 				selection.bounds.zip(crate::tabs::SideChatSource::current(client))
 			});
 		})
-		.selection_menu(move || {
+		.context_menu(move || {
 			let mut menu = Vec::new();
 			if can_quote(client)
 				&& let Some(origin) = crate::tabs::SideChatSource::current(client)
@@ -198,7 +199,19 @@ pub(super) fn live_response(
 			{
 				menu.push(MenuItem::new(target.label()).on_select(move || target.toggle(client)));
 			}
-			menu
+			// A custom NSH menu replaces the system menu. Keep the native selection roles.
+			if menu.is_empty() {
+				return None;
+			}
+			menu.splice(
+				..0,
+				[
+					MenuItem::role(MenuRole::Copy),
+					MenuItem::role(MenuRole::SelectAll),
+					MenuItem::separator(),
+				],
+			);
+			Some(menu)
 		});
 	view()
 		.relative()
@@ -336,8 +349,8 @@ fn reply(
 			table_grid: Some("min-w-0 grid-cols-none auto-cols-[minmax(64px,auto)]".into()),
 			..Default::default()
 		})
-		// NSH 0.11.1 uses the same grid for streaming and completed tables when
-		// an action slot is present. Its streaming subgrids ignore table_grid.
+		// The action slot keeps streaming and completed tables on the same grid.
+		// The NSH streaming subgrids ignore table_grid.
 		.render_table_actions(|_| view().hidden())
 		.code_block_actions(vec![TextViewCodeAction::new("copy").with_label("Copy")])
 		.on_link_press(move |event: &TextViewLinkPressEvent| {
@@ -665,9 +678,17 @@ mod tests {
 
 	#[tokio::test]
 	async fn a_finished_selection_offers_a_single_quote_in_the_existing_draft() {
+		check_quoted_draft(false);
+		check_quoted_draft(true);
+	}
+
+	fn check_quoted_draft(use_menu: bool) {
 		use crate::timeline::{Item, pages::tests::message};
 		use nsh_core::{
-			ApproxTextEngine, Core, MountItem, PayloadValue, element::Root, prelude::*,
+			ApproxTextEngine, Core, MountItem, PayloadValue, ROOT_ID,
+			desktop::{MenuItem, MenuRole},
+			element::Root,
+			prelude::*,
 		};
 
 		struct Example;
@@ -700,14 +721,28 @@ mod tests {
 		let mut core = Core::new(ApproxTextEngine, size(px(220.), px(180.)));
 		core.mount_root(&Root::new::<Example>(|| ()));
 		let mount = core.commit().expect("reply");
-		let document = mount
+		let (document, menu) = mount
 			.items
 			.iter()
 			.find_map(|entry| match entry {
-				MountItem::ViewProps { id, props } if !props.selection_menu.is_empty() => Some(*id),
+				MountItem::ViewProps { id, props } if props.selectable_view =>
+					Some((*id, props.context_menu.as_deref()?)),
 				_ => None,
 			})
 			.expect("selectable reply");
+		let [
+			MenuItem::Action(copy),
+			MenuItem::Action(all),
+			MenuItem::Separator,
+			MenuItem::Action(quote_item),
+			..,
+		] = menu
+		else {
+			panic!("missing reply actions: {menu:?}");
+		};
+		assert_eq!(copy.role, Some(MenuRole::Copy));
+		assert_eq!(all.role, Some(MenuRole::SelectAll));
+		assert_eq!(quote_item.label, "Quote in this chat");
 		let select = |dragging| {
 			EventPayload::Map(vec![
 				("text", PayloadValue::Str("answer".into())),
@@ -734,7 +769,13 @@ mod tests {
 		let hit = core.measure(action).expect("visible quote button");
 		assert!(hit.page.x + hit.frame.size.width <= px(220.));
 		assert!(hit.page.y + hit.frame.size.height <= px(48.));
-		assert!(core.component_event(action, EventKind::Press, &EventPayload::None));
+		if use_menu {
+			let choice =
+				EventPayload::Map(vec![("id", PayloadValue::Number(quote_item.id as f64))]);
+			assert!(core.component_event(ROOT_ID, EventKind::Menu, &choice));
+		} else {
+			assert!(core.component_event(action, EventKind::Press, &EventPayload::None));
+		}
 		let result = core.commit().expect("quoted draft");
 		assert!(result.items.iter().any(
 			|m| matches!(m, MountItem::Text {text,..} if text.text == "Notes\n\n> answer\n\n")

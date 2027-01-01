@@ -52,7 +52,7 @@ impl Imports {
 	}
 }
 
-// NSH 0.11 selects either files or folders. A single message can include both.
+// The NSH file dialog selects files or folders. A message can include both.
 async fn pick_attachments() -> Result<Vec<PathBuf>, &'static str> {
 	use std::cell::Cell;
 
