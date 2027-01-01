@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3299538fe8d64250c91c3d355a4b4b569ef04703f9378f4bcd25578e4382a775",
+  "pageVersion": "sha256:9571de47986d8bbfab503a90ed25686c62cafe5431244c57a90be46becf7bc22",
   "claims": [
     {
-      "id": "claim_e3d4a7229d7246c2a324ba1df3c12052",
+      "id": "claim_af37e06d000f40f3bcd5d20317939467",
       "statement": "Current ordinary conversation coordination composes the SQLite store, process supervision, provider attempts and native Codex adapter in the runtime; Agent has its own durable coordination host.",
       "evidence": [
         {
@@ -25,7 +25,7 @@
       ]
     },
     {
-      "id": "claim_bde97b2a7ba94c0989fbdcb0ba48b454",
+      "id": "claim_bad0abf835174bd7af9ae30edfba2626",
       "statement": "The workspace adapter handles local state changes without launching a model and delegates live actions to the Agent host.",
       "evidence": [
         {
@@ -45,6 +45,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:49:43.277Z"
+    "at": "2027-01-01T06:41:39.431Z"
   }
 }

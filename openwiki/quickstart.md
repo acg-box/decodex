@@ -5,8 +5,10 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-d700ef551f46158044378d8f
     resource: repo://apps/decodex-cli/src/lib.rs
   - id: openwiki-source-1c26d6a6c6ca0bf8e6f81960
@@ -139,7 +141,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-28T14:45:13.990Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # OpenWiki quickstart
@@ -214,6 +216,19 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 | Improve tests without weakening contracts | [Test quality](testing/test-quality.md) |
 | Choose between `AGENTS.md`, a product decision and a regression check | [Wiki maintenance](operations/wiki-maintenance.md#choose-where-a-change-belongs) |
 
+## Investigate a specific contract
+
+- For runtime ownership, follow [task coordination](specifications/execution-coordinator-authority.md),
+  [process generations](specifications/process-generation-authority.md) and
+  [provider attempts](specifications/provider-attempt-authority.md).
+- For auxiliary tools, check [integration ownership](integrations/plugins-automations-and-auxiliary-tools.md),
+  [Radar and Publisher](integrations/radar-publisher-contracts.md) and
+  [site contracts](integrations/radar-publisher-site.md).
+- For historical evidence, check [runner binding](evidence/xy-1273-account-runner-binding.md),
+  [quota timestamps](evidence/xy-1357-natural-quota-timestamp.md) or
+  [account callbacks](evidence/xy-1422-codex-0146-account-callback.md).
+  These results apply to the recorded revisions.
+
 ## Current boundaries
 
 - The NSH client and CLI use the local protocol. The bundle includes `decodex` for `decodex serve`.
@@ -228,3 +243,11 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 Run `cargo +stable test --locked -p decodex-client --all-targets` for the desktop. Run `scripts/macos/test_decodex_app_stage.sh` for the package. The `workspace` example prints a temporary `DECODEX_CLIENT_PROFILE` for an isolated UI check. Pass that value only to the test client. In Diagnostics, the example reports only the local protocol, version and server identity as ready. Other checks are not probed. Close the test app and stop the example with Control-C when finished. macOS packaging uses the selected Xcode installation or an explicit `DEVELOPER_DIR`. A unit test, native fixture, signed desktop check, merge and installation prove different things. Keep version-specific limits visible.
 
 Maintain documentation through OpenWiki. Consolidate by current system behavior and reader tasks. Do not recreate a page for each retired document. Previous plans and revision-specific receipts remain in Git history. They are not a current work queue.
+
+## Keep the guide current
+
+When a decision changes, record its rationale on the page that owns it.
+After implementation, check the behavior against the source and tests.
+Use [the repository instructions](../AGENTS.md#project-knowledge) to update
+affected pages through OpenWiki before delivery. Codex checks for missed
+updates on Sundays.

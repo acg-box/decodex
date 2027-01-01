@@ -5,7 +5,7 @@ description: Reusable layout, activity-island motion, reading spacing and theme 
 tags: [desktop, design, motion, layout]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -119,7 +119,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_context_tests.rs
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-29T17:44:54.837Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Interface geometry and motion
@@ -235,3 +235,56 @@ Use the current palette and the selected text and code fonts. Verify long labels
 Compare the same content and appearance at a normal desktop width and at the minimum width. Check a focused and an inactive window, a long conversation, both input modes, a partially revealed sidebar, a live tool group, and the collaboration graph. Repeat with Reduce Motion. Inspect the resting frame and the frames immediately before and after reversal.
 
 See [Desktop workspace](desktop-workspace.md) and [Commands and validation](../operations/commands-and-validation.md).
+
+## Interface writing
+
+- Apply this order to all interface text, including actions, menu items, options,
+  tooltips, placeholders, empty states, progress, errors, confirmations and
+  accessibility labels.
+  First make the meaning easy to understand, then remove ambiguity. Shorten
+  the text only while both conditions still hold.
+- Use the names people see in the interface. Name the affected item or scope
+  when it could refer to more than one thing. Read the hint beside its heading
+  and controls. Include only information they do not already provide.
+- For feedback, say what happened. Give the next available action when one is
+  needed. Distinguish a failed action from an unknown outcome, and a queued
+  request from a completed one. Keep consequences such as permanent deletion,
+  duplicate sends or quota use explicit when they affect the decision.
+- Name the action on confirmation buttons. For optional settings, explain what
+  leaving a value blank or restoring a default does when the result is unclear.
+  Give visible labels and accessibility labels the same meaning.
+- Use explicit labels for values and complete sentences for explanations.
+- Put counts, status qualifiers, and keyboard shortcuts in parentheses when they
+  qualify a label. Use separate rows for independent details when needed.
+- Do not use centered dots as decorative text separators. Preserve user and
+  upstream text, mathematical operators, and actual list markers.
+
+## Component and action placement
+
+- In component settings, use the header action for setup, enablement, status
+  checks, or opening the component. Place status feedback directly below the
+  header. Put update policies after component settings. Use the shared Installation row at the end
+  of expanded details for maintenance. Show supported actions in this order.
+  Update, Reinstall, Uninstall.
+- Follow [Interface geometry and motion](#interface-geometry-and-motion)
+  for desktop layout, spacing, type, color, and motion.
+- Group related icon buttons in one NSH row. Use 20 by 24 point targets
+  with no gap between them. Separate different tasks by 6 points. Standalone copy actions
+  use 24-point square targets. Size each title-bar group to its contents.
+  Title-bar buttons use 24-point square targets. Place Back and Forward edge
+  to edge, 6 points from the sidebar toggle. The trailing controls use a
+  4-point gap, including on each side of the divider.
+  In the composer, compare the visible space between glyphs, text and the
+  edge of the primary button in both the Live and Send states.
+  Keep text controls wide enough for their labels and primary controls large enough
+  for their artwork.
+- Keep Copy response and Ask in side chat visible together in the reply footer
+  when both actions are available. Use the shared hover and focus styles.
+- Every activity island must use the shared sizing, allocation, transition, and
+  material-surface components. Keep feature content separate from geometry.
+- Change the shared contract and its focused checks when a new requirement
+  needs another variant. Do not add a feature-specific island animation or size
+  system.
+- Use `motion::HOVER_DELAY` for hover previews. Use an NSH hint or an
+  effect-owned timeout. Leaving the target cancels a pending preview.
+  An explicit click takes effect immediately.

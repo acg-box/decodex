@@ -5,7 +5,7 @@ description: "Transient login sessions, exact protocol compatibility and service
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-82b21b1ee61c8eb3377d290e
     resource: repo://apps/decodex-client/src/accounts/login.rs
@@ -27,7 +27,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_login.rs
   - id: openwiki-source-c6ba540373e6645de7a56c7c
     resource: repo://packages/decodex-runtime/src/account_service/tests/credential_identity.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Service-owned account login

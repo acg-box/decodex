@@ -5,7 +5,7 @@ description: "Current documentation ownership, dated archives, the OpenWiki life
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-27T12:54:31.874Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -13,7 +13,7 @@ sources:
     resource: repo://automations/decodex/README.md
   - id: openwiki-source-14193a66abfb7d3230f476bf
     resource: repo://automations/portfolio.toml
-generated: { by: "codex", at: "2026-12-21T13:15:44.108Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Wiki maintenance
@@ -47,6 +47,11 @@ Root README and policy files are concise entrypoints. Temporary task logs stay o
 
 ## Scheduling
 
-The checked-in portfolio defines only the daily upstream Maintainer. Content Manager and Xurl Publisher schedules and prompts are retired. There is no dedicated Wiki role. An old generated setup sentence is not evidence of an active scheduled Wiki workflow. Verify scheduler registration separately before claiming automatic refresh.
+The repository portfolio runs the daily upstream Maintainer. Content Manager
+and Xurl Publisher are retired. The developer updates the owning pages in
+the current session after the source and tests settle. The personal Sunday
+Codex task checks for omissions. Check for concurrent upstream work before
+writing and verify scheduler registration separately. Do not add a wiki
+workflow to the repository.
 
 See [Quickstart](../quickstart.md), [Commands and validation](commands-and-validation.md) and [Upstream maintenance](codex-upstream-autopilot.md).

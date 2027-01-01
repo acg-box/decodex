@@ -1,86 +1,38 @@
-## Working on Decodex
+# Decodex
 
-- Keep recurring contributor instructions in the nearest `AGENTS.md`. Maintain
-  project documentation only in `openwiki/` through the OpenWiki lifecycle.
-  Record each product decision and its rationale once on the page that owns it.
-- Start with the [quickstart](openwiki/quickstart.md) when you need project context.
-  For design decisions, consult the [product direction](openwiki/decisions/product-direction.md)
-  and the relevant contract. Check shared features with a scenario outside
-  software development.
-- When revisiting a feature, reproduce the user scenario and check the earlier
-  assumptions against current evidence. Preserve a repeatable check across
-  rewrites. Update the owning page if the decision or its limits change.
-  Link to a historical revision only when its evidence matters.
+- For shared features, check a scenario outside software development.
+  Reproduce the original task, test prior assumptions and preserve a
+  repeatable check across rewrites. Link history only for relevant evidence.
+- Use unversioned stable Rust for every workspace, build and test. Use
+  unversioned nightly for formatting. Do not pin toolchain dates or versions.
+  Keep container tags on floating stable. Require approval to change channels.
+- Do not create or apply GitHub labels.
+- For a requested Mac install and restart, run `cargo make install` at the
+  requested revision. Let active work finish before retrying.
+- For all interface text, prioritize clarity, precision and brevity in that
+  order. Use the shared activity, motion and geometry contracts and focused
+  checks. Keep feature content separate from sizing and transitions.
 
-## Rust toolchain
+## Project knowledge
 
-- Use the `stable` Rust compiler channel for every active Rust workspace.
-- Keep each active `rust-toolchain.toml` channel set to `"stable"`.
-- Do not replace `stable` with a numbered, beta, or nightly compiler channel unless the
-  user explicitly authorizes that change.
-- Build and test commands must not override this policy with a numbered toolchain.
-
-## GitHub labels
-
-- Do not create or apply GitHub labels in this repository.
-
-## Local macOS installation
-
-When the user requests a local installation and restart, run `cargo make install`
-at the requested revision. If Decodex reports active work, let it finish before retrying.
-
-## UI copy
-
-- Apply this order to all interface text, including actions, menu items, options,
-  tooltips, placeholders, empty states, progress, errors, confirmations and
-  accessibility labels.
-  First make the meaning easy to understand, then remove ambiguity. Shorten
-  the text only while both conditions still hold.
-- Use the names people see in the interface. Name the affected item or scope
-  when it could refer to more than one thing. Read the hint beside its heading
-  and controls. Include only information they do not already provide.
-- For feedback, say what happened. Give the next available action when one is
-  needed. Distinguish a failed action from an unknown outcome, and a queued
-  request from a completed one. Keep consequences such as permanent deletion,
-  duplicate sends or quota use explicit when they affect the decision.
-- Name the action on confirmation buttons. For optional settings, explain what
-  leaving a value blank or restoring a default does when the result is unclear.
-  Give visible labels and accessibility labels the same meaning.
-- Use explicit labels for values and complete sentences for explanations.
-- Put counts, status qualifiers, and keyboard shortcuts in parentheses when they
-  qualify a label. Use separate rows for independent details when needed.
-- Do not use centered dots as decorative text separators. Preserve user and
-  upstream text, mathematical operators, and actual list markers.
-
-## UI design language
-
-- In component settings, use the header action for setup, enablement, status
-  checks, or opening the component. Place status feedback directly below the
-  header. Put update policies after component settings. Use the shared Installation row at the end
-  of expanded details for maintenance. Show supported actions in this order:
-  Update, Reinstall, Uninstall.
-- Follow [Interface geometry and motion](openwiki/architecture/design-language.md)
-  for desktop layout, spacing, type, color, and motion.
-- Group related icon buttons in one NSH row. Use 20 by 24 point targets
-  with no gap between them. Separate different tasks by 6 points. Standalone copy actions
-  use 24-point square targets. Size each title-bar group to its contents.
-  Title-bar buttons use 24-point square targets. Place Back and Forward edge
-  to edge, 6 points from the sidebar toggle. The trailing controls use a
-  4-point gap, including on each side of the divider.
-  In the composer, compare the visible space between glyphs, text and the
-  edge of the primary button in both the Live and Send states.
-  Keep text controls wide enough for their labels and primary controls large enough
-  for their artwork.
-- Keep Copy response and Ask in side chat visible together in the reply footer
-  when both actions are available. Use the shared hover and focus styles.
-- Every activity island must use the shared sizing, allocation, transition, and
-  material-surface components. Keep feature content separate from geometry.
-- Change the shared contract and its focused checks when a new requirement
-  needs another variant. Do not add a feature-specific island animation or size
-  system.
-- Use `motion::HOVER_DELAY` for hover previews. Use an NSH hint or an
-  effect-owned timeout. Leaving the target cancels a pending preview.
-  An explicit click takes effect immediately.
+- Use the [quickstart](openwiki/quickstart.md) to find the page for your task.
+- Before a design decision, consult [product direction](openwiki/decisions/product-direction.md)
+  and the relevant contract. Use [wiki maintenance](openwiki/operations/wiki-maintenance.md)
+  to place the decision once in the only project documentation tree.
+- Before editing UI, follow [interface geometry and copy](openwiki/architecture/design-language.md).
+- For Codex behavior, review [upstream maintenance](openwiki/operations/codex-upstream-autopilot.md)
+  before replacing native features. Compare official source, schema and tests
+  with the installed binary. Check packages even when source is unchanged.
+  On version or catalog changes, compare efforts and tiers on the same account
+  and provider. Preserve signature and version. Keep unverified gaps pending.
+  Keep reference checkouts separate. Do not run setup scripts to read them.
+- Keep recurring rules here. Record settled decisions and their reasons in the
+  relevant OpenWiki page when they change. Distinguish plans from verified behavior.
+- After the code and tests settle, use `$openwiki` in this session to update
+  affected pages before delivery. Verify the cited source and tests. Skip
+  unchanged content. Report incomplete updates.
+- Sunday maintenance uses Codex to check for omissions. Keep wiki work out
+  of GitHub Actions and PR checks.
 
 <!-- OPENWIKI:START -->
 
@@ -98,39 +50,3 @@ This repository has a generated `openwiki/` evidence index. It is optional just-
 Use the repository's documented maintenance process to refresh generated pages after source changes. Check its configuration and completed runs before relying on automatic updates. Do not hand-edit generated OpenWiki pages unless explicitly asked; prefer updating source code/docs and letting OpenWiki regenerate.
 
 <!-- OPENWIKI:END -->
-
-### Current Wiki scheduling status
-
-The generated scheduling sentence above does not prove an active automation.
-This repository currently has no checked-in OpenWiki Actions workflow or Wiki role
-in `automations/portfolio.toml`. Use the OpenWiki page-job update lifecycle and
-verify actual workflow registration before claiming scheduled refresh. See
-[Wiki maintenance](openwiki/operations/wiki-maintenance.md).
-
-## Codex upstream reference
-
-- For Codex-backed behavior, inspect the relevant official `openai/codex` source,
-  protocol schema, and tests before implementing a local replacement.
-- Record the upstream commit and distinguish upstream main from capabilities in
-  the installed Codex binary. Generate schemas from that binary to verify support.
-- Check official Codex packages on every review, even when the source cursor
-  is current. Follow the [package policy](openwiki/operations/codex-upstream-autopilot.md).
-  Compare native `model/list` efforts and tiers on the same account and
-  provider when the version or catalog changes. Keep gaps pending until
-  verified. Preserve the OpenAI signature and version.
-- Reuse native conversation, usage, context, recovery, and agent capabilities when
-  supported. Keep Decodex-specific presentation and coordination in this repository.
-- When upstream changes [usage refresh](openwiki/operations/accounts-and-routing.md#usage-refresh)
-  or [model discovery](openwiki/workflows/models-and-settings.md#model-catalog-and-startup),
-  compare the official client triggers and intervals. Update the retained tests
-  and owning page together. Keep inactive accounts on a slower schedule.
-- Keep reference checkouts out of tracked application sources. Do not execute
-  upstream setup scripts merely to read source or compare protocols.
-
-## Rust channel policy
-
-Use the unversioned `stable` channel for Rust builds and tests. Use the
-unversioned `nightly` channel for Rust formatting. Do not select numbered
-compiler versions or dated nightly versions in local tasks, CI, or container
-builds. Rust container images must follow the stable release with a floating
-distribution tag.

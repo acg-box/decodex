@@ -3,14 +3,13 @@ type: Reference
 title: "ProviderAttempt authority"
 description: "ProviderAttempt authority"
 tags: ["decodex", "architecture"]
-openwiki_generated: true
+verified:
+  - by: openwiki/0.11.0
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-653099a4ca14468ec2fceeba
     resource: repo://packages/decodex-runtime/src/provider_attempt_service.rs
-generated: { by: "codex", at: "2026-10-26T14:39:55.302Z" }
-verified:
-  - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # ProviderAttempt authority

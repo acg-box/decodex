@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9d39c7950e972c6b3eab7af5a1dd3d74bfb03ecd38079e8a62e8e2104a7ed9bf",
+  "pageVersion": "sha256:00112d31a5e9fd16ad368f80c35d5048daea9381c364ce255ee93af66acafa6b",
   "claims": [
     {
       "id": "claim_f0c37462522f4442acd94d53819ef75c",
@@ -1269,8 +1269,8 @@
       "statement": "When the catalog or version changes, compare the daily model catalog, efforts and tiers with the previous package and Stable on the same account and provider.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L116-L120",
-          "version": "repo-lines-v1:sha256:a3d37c7004036b94d1831203e06db24eff43ed4da77756ec213d9f54a1fd90cf:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTk2NzY0NDdjNmY0NTM2NTFhYmYwZTI0OTIwNjY5ZWM5ZTc1MjA4OGNiZWNhZDNhZDMyMzQ1M2M4N2I5OTc4NyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTIwZWNkY2ZkNmVmNDk2ODFjYzk5NzRmNGYyYzAwNjU4Mjg3NjUyMGRiNWUyNzlmMDhmNDYyNzdkYzg2NWIzNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzYzZjUxYjhjMmYxYTRhOTBiNTUyZTMxMDY1NDUyZjVmNjIyNjdjYWFlZDU0YjQwY2NlMDAyZjRiMjcxYTMxYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3OWQwY2NkY2ExYjQxYTliM2FiODNhY2I3MTQ3YzRhOTI2OGFiZTJhMzAxNjc5ZjNhN2Q0ZDc0NmZmYmQwNSJ9"
+          "resource": "repo://AGENTS.md#L23-L28",
+          "version": "repo-lines-v1:sha256:5c21db24f1c1603190cab590a12e262c6f798426bef66606bd969ea35adadc5e:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTY0N2NmYTgxZDFmNWMwYWM2YjY0MTE2ODNjNTlmYWNjZjk1NDZkNjE5MTBkYWIwODIwNWU1NzI4YjljZGMwOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzk2MzY2ZDgwYTU4ZjVlMTNlODIwM2E2NGUxNWM0MGZhMjlhZTE2MTU5Y2Y1ZDY3OTNhMjZmZjA5NDRmOTA2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzIyMTY1NGE1YWViZjIyMzk4ZjA2YTJiMTRmZGUyY2ZmYWRhMjA5ZTcyOGRhMGU0NmEwMjQ0MGMxY2U2NGNmOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDA1MTA4ZTA2Mjg2OGQ5Mjc4NTUzNjQwYjY1YmQ5MWQxOGY4YWRlYmM0YWRlZmUxYTg5Yjk3ZmZlZTc5N2NiOSJ9"
         },
         {
           "resource": "repo://automations/upstream/prompts/maintainer.md#L61-L63",
@@ -1469,6 +1469,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:49:43.277Z"
+    "at": "2027-01-01T06:41:39.431Z"
   }
 }

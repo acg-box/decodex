@@ -5,7 +5,7 @@ description: "Service-owned account effects, synchronous routing and exact crede
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:49:43.277Z
+    at: 2027-01-01T06:41:39.431Z
 sources:
   - id: openwiki-source-230c7c1843682509316cd745
     resource: repo://apps/decodex-cli/tests/account_route_process.rs
@@ -35,7 +35,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/conversation.rs
   - id: openwiki-source-16b41f5a82b1013da6e75392
     resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
-generated: { by: "codex", at: "2026-12-26T14:46:36.434Z" }
+generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
 ---
 
 # Account lifecycle authority
