@@ -5,7 +5,7 @@ description: "The Mac client, direct Codex execution, external Agent delegation 
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture, acp, grok]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T07:42:06.772Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -153,7 +153,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T07:42:06.772Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -182,13 +182,21 @@ The client and the CLI use the same service. Keep one execution path for direct 
 
 **Decision.** Keep the [Assistant identity](assistant-lifecycle.md#status-and-purpose) in Decodex. Connect to Codex App Server directly. Codex owns its threads, turns, approvals, Goals and Subagents. The client distinguishes an account usage limit from a Goal budget limit. The [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp/blob/558cc0e297894c536bd3fac80122b25a6bcb5d6e/src/ThreadGoalSnapshot.ts#L8-L60) maps both limits to one status and restricts Goal updates to an extension. Routing Codex through that adapter would lose information that determines when work can continue.
 
-**External delegation.** On macOS, the personal Assistant can [ask Grok to search public X posts](assistant-lifecycle.md#ask-grok-to-search-public-x-posts). Each query needs confirmation. Use [ACP v1](https://agentclientprotocol.com/protocol/v1/session-setup) for this separate [Grok Build](https://docs.grok.com/build/cli/headless-scripting) session. Keep the current conversation on Codex App Server.
+**Responsibility and execution.** One [Agent](project-agent-work.md#canonical-vocabulary) can have a continuing responsibility. The personal Assistant and a Project Lead are roles. A Codex Subagent handles a bounded contribution. A provider session has no Decodex role, team membership or authority. Do not add a broker Agent or an extra model turn to choose a provider.
+
+Keep everyday questions, project coordination and synthesis in the current Codex conversation. The Assistant can request a specific contribution from Grok Build. The user can ask for an independent assessment, research with sources, a public X search or a follow-up to an earlier contribution. Use a separate session for a fresh opinion. Use the saved session only for an authorized continuation in the same conversation. Keep the user's ability to ask another question while a contribution runs.
+
+**Model choices.** The composer controls the current Codex conversation. Use the Codex catalog and its effort and speed options. In Settings, group sign-in and quota by account, model choices by execution environment, and continuing responsibilities by Agent. Use the provider's [ACP session options](https://agentclientprotocol.com/protocol/v1/session-config-options) when available. Keep the provider default unless the user selects a supported override. Check the actual selection before a prompt. Changing one provider must not change the other. Avoid separate dashboards and persistent controls for each provider.
+
+**External delegation.** The current macOS integration supports an [approved X search](assistant-lifecycle.md#ask-grok-to-search-public-x-posts) through [Grok Build](https://docs.grok.com/build/cli/headless-scripting). The preceding analysis, research, continuation and model selection requirements are the target design. Qualify each against the signed CLI before enabling it.
 
 1. Keep the request in the original chat. For an authorized external review, use the existing Assistant MCP boundary. Bind the recipient, allowed material and expected result to that request. Do not forward the full chat, project, credentials, private memory or other tool connections.
-2. Start the external Agent on demand. Negotiate the protocol and capabilities. The provider owns sign-in, billing, tools, session history and cancellation. Keep provider sessions separate from native Codex child threads. Never switch accounts, providers or billing methods to recover from failure.
+2. Start the provider session on demand. Negotiate the protocol and capabilities. The provider owns sign-in, billing, tools, session history and cancellation. Keep provider sessions separate from native Codex child threads. Never switch accounts, providers or billing methods to recover from failure.
 3. Decodex owns scope, delivery and follow-up. Associate the provider session and result with the originating request. Reuse the Inbox and its recovery rules. Reconcile an uncertain send before retry. Return evidence once to the authorized conversation. Let the owner assess it against the current request. A late reply cannot resume a paused Goal or authorize another action.
 
 **Acceptance check.** Ask Grok to check a museum reopening on X while the Assistant answers an unrelated question in the same conversation. Check the subscription and usage before and after the run. Require a native search event and a verifiable post. Restart the Agent and recover the same exchange without resending the request. Check cancellation, isolation from unrelated projects and delivery after reconnect. Keep an unsupported capability unavailable. A successful handshake alone proves only the connection.
+
+For a separate check, ask for a critique of a public event plan. Change one time in a follow-up. Check that the same Grok session retains the original constraints. A new independent request must not inherit them. Verify that selecting another Grok model leaves Codex unchanged, that refusal sends no prompt and that a failed account or model check cannot select a different billing route.
 
 ### Account preservation
 
