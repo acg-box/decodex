@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T09:15:23.206Z
 sources:
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
@@ -231,7 +231,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
+generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
 ---
 
 # Commands and validation
@@ -284,6 +284,8 @@ cargo +stable test --locked -p decodex-runtime --lib native_grok_requires_explic
 ```
 
 The following checks use Grok Build's current sign-in and can consume Ultra quota or incur charges. Run them only with authorization. The catalog check reads the model options. The delivery check uses a controlled Codex model response and real Grok search. Recovery opens a new process and checks the saved citations. Check a public schedule, change one time in the same session and verify an independent web search. The last check requests native cancellation.
+
+In the desktop app, approve a public schedule review. Immediately send a separate translation request in the same chat. Check that both answers arrive, even if the translation finishes before Grok starts its session. Then change one time with Grok and verify the unchanged constraints.
 
 ```sh
 cargo +stable test --locked -p decodex-runtime --lib native_grok_live_inbox -- --ignored

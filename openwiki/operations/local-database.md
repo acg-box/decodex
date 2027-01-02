@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:57:47.943Z
+    at: 2027-01-02T09:15:23.206Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -79,6 +79,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-b6c7e1ff59c73b0e854405e3
     resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
   - id: openwiki-source-2a9efc00b165e6981859454e
     resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
   - id: openwiki-source-19ebe537abb8a57fe49cf7f7
@@ -93,7 +95,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
+generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
 ---
 
 # Local database operations
@@ -189,7 +191,7 @@ The managed RAGFlow component keeps its private installation receipt, generated 
 
 Assistant configuration, team membership, independent wakes, context intent/acknowledgment/bootstrap receipts and external import receipts reuse the immutable `agent_inbox_events` journal. They use the `assistant_internal_*` event namespace and stay out of ordinary transcript pages. Public `assistant_message` and delegated `assistant_instruction` retain their separate meanings.
 
-For an [approved Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution), the same journal binds the query, task, account identifier, model settings, prompt history digest and Grok session ID to the original message, thread and turn. The result and cancellation share a receipt key. Only the first can commit. The desktop shows the Assistant's report and omits the raw `grok_result` event. Grok Build keeps its own session history.
+For an [approved Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution), the Inbox first records the query and task against the original message, thread and turn. Before it sends the prompt, the service records the account identifier, model settings, prompt history digest and Grok session ID against that approval. A later turn can finish between these records. Without a session record, recovery reports that the prompt was not sent. The result and cancellation share a receipt key. Only the first can commit. The desktop shows the Assistant's report and omits the raw `grok_result` event. Grok Build keeps its own session history.
 
 The activity indicator and context renewal use the same pending delivery check. The client receives only the current Codex thread IDs for this check. A cancelled or archived request cannot keep the chat active.
 

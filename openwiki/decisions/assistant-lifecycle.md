@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, approved Grok contr
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T09:05:17.541Z
+    at: 2027-01-02T09:15:23.206Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T09:05:17.541Z" }
+generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -298,10 +298,13 @@ to an API key. The check cannot reserve quota or cap charges. Review the
 [usage and billing settings](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
 before approval.
 
-The service records the message, query, Codex thread and turn, Grok account
-binding, model settings and ACP session before the prompt. The queue receipt
-confirms admission only. The existing Inbox returns the result to the same
-chat. New input has priority. Context renewal waits for delivery.
+The Agent Inbox records approval for the exact message, query, Codex thread
+and turn before Grok checks the account. You can ask a new question at
+once. If that answer finishes first, the approved request stays active.
+The service records the Grok account, model settings and ACP session before
+it sends the prompt. A queue receipt only confirms approval. The result
+returns to the same chat. New input has priority. Context renewal waits
+for delivery.
 
 - A review uses the supplied task without search tools.
 - Cite only links from a completed native `web_search` or `x_search`.
@@ -312,9 +315,11 @@ chat. New input has priority. Context renewal waits for delivery.
   delivered request ID for that session in this chat. The service verifies
   the account, thread, session and prompt history before it sends the
   approved change. The original model settings stay in effect.
-- After an interruption, recover with ACP `session/load`. Never replay a
-  prompt to repair a missing result. Report unverifiable results. Archive
-  retires pending delivery. A late result cannot reopen the chat.
+- If the app stops before it records an ACP session, report that the task
+  was not sent. If the app recorded a session, use ACP `session/load` to
+  check the result. Never resubmit a prompt to repair a missing result.
+  Report unverifiable results. Archive retires pending delivery. A late
+  result cannot reopen the chat.
 
 To verify, run the [native consent and delivery tests](../../packages/decodex-runtime/src/agent/tests/native_grok.rs)
 with `DECODEX_NATIVE_BINARY` set to the signed Codex executable. The consent
