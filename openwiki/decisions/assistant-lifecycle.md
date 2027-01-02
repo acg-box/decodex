@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, approved Grok contr
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:57:47.943Z
+    at: 2027-01-02T09:05:17.541Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
+generated: { by: "codex", at: "2027-01-02T09:05:17.541Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -274,6 +274,13 @@ the Smithsonian's November 2025 reopening announcement on X. Give me the
 original link.” Check the text, selected overrides and cost notice. Choose **Send to Grok** or
 **Cancel**. You can keep talking to the Assistant while Grok works.
 Open the [activity indicator](../architecture/conversation-presentation.md#progressive-disclosure) to check a pending request.
+
+An explicit request for Grok takes priority over general delegation. The
+Assistant role directs the model to call `ask_grok` in the requesting chat,
+including for independent tasks and follow-ups. If the tool is unavailable
+or the user declines, report the blocker. A shell command or a Codex
+Subagent cannot substitute for the approved ACP request. These instructions
+guide tool selection. Confirm the actual provider receipt during acceptance.
 
 Codex App Server keeps the chat. Only the personal Assistant can call
 `ask_grok` from a direct user turn. The existing MCP form requires a new
