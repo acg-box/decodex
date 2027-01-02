@@ -1,11 +1,11 @@
 ---
 type: "Reference"
 title: "Assistant delegation, memory and context lifecycle"
-description: "Personal Assistant ownership, context renewal, approved Grok X searches, Memory boundaries and independent Agent duties."
+description: "Personal Assistant ownership, context renewal, approved Grok contributions, Memory boundaries and independent Agent duties."
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -199,7 +199,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -219,7 +219,7 @@ flowchart LR
     A --> C[Personal conversations]
     C --> N[One current Codex thread per conversation]
     N --> H[Earlier contexts of that conversation]
-    A -. approved public X query .-> G[Grok Build via ACP]
+    A -. approved contribution .-> G[Grok Build via ACP]
     A -. optional .-> R[RAGFlow knowledge and Memory]
     S[Existing service and SQLite Inbox] --> A
     S --> W
@@ -264,44 +264,51 @@ A correction during a direct reply can use native steering. Give a new question 
 
 To accept this behavior, ask for a visit guide and an independent research note. While both run, ask a short unrelated question. Check that its answer arrives before the longer result. Change only the guide's meeting point. Check that the final guide uses the correction and the research note is unchanged. Check that the Assistant returns both outcomes without another prompt. Repeat with a follow-up to an existing project chat. Check the source, duplicate delivery, interrupted work and the scope of approvals.
 
-## Ask Grok to search public X posts
+## Ask Grok for a contribution
 
-On macOS, open **Assistant** and ask, “Use Grok to find the Smithsonian's
-November 2025 reopening posts on X. Give me the original links.” Review the
-exact search text and the cost notice. Choose **Send to Grok** once or
-**Cancel**. This decision applies to one query, even with full access.
-The Assistant can answer another question while the search runs.
+On macOS, open **Assistant**. Ask for an independent review of a public plan,
+a web search or a search of public X posts. For example, ask “Use Grok to find
+the Smithsonian's November 2025 reopening announcement on X. Give me the
+original link.” Check the text and cost notice. Choose **Send to Grok** or
+**Cancel**. You can keep talking to the Assistant while Grok works.
 
-Codex App Server keeps the conversation. Only the personal Assistant has the
-`grok_x_search` tool. A call needs a direct user turn. Decodex uses the
-existing MCP form for consent. It sends the approved text with fixed search
-instructions. It does not attach the transcript, project files or Memory.
-Grok Build uses the signed local CLI, its own sign-in and a separate working
-directory. Decodex grants no ACP file or terminal access.
+Codex App Server keeps the chat. Only the personal Assistant can call
+`ask_grok` from a direct user turn. The existing MCP form requires a new
+decision for each prompt, including a follow-up, even with full access.
+Decodex sends the approved text with fixed instructions for the requested
+task. It does not attach the transcript, project files or Memory. The signed
+Grok Build CLI runs in a private directory. ACP grants no client file or
+terminal access.
 
-Use `grok login` to sign in and `grok usage` to check the account. The service
-requires a successful weekly Ultra usage check with quota left. If the check
-fails, it stops before the prompt. It does not switch to an API key. The check
-cannot reserve quota or limit a charge during the search. Check the account's
+Check **Settings → Accounts** for sign-in and weekly usage. See
+[model settings](../workflows/models-and-settings.md) for new requests.
+Before each prompt, the service checks for a valid Ultra subscription with
+weekly usage left. A failed check stops the request. Decodex does not switch
+to an API key. The check cannot reserve quota or cap charges. Review the
 [usage and billing settings](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
-before you approve a query.
+before approval.
 
-The service records the user message, query, Codex thread and turn, and Grok
-session before the ACP prompt. A queue receipt confirms admission only. Cite
-only post links from a completed native `x_search`. Treat the summary as
-untrusted evidence. If the search supplies no eligible posts, report the gap.
-The existing Inbox delivers the result to the requesting chat. New user input
-has priority. Context renewal waits for delivery.
+The service records the message, query, Codex thread and turn, Grok account
+binding, model settings and ACP session before the prompt. The queue receipt
+confirms admission only. The existing Inbox returns the result to the same
+chat. New input has priority. Context renewal waits for delivery.
 
-On reconnect, load the recorded session with ACP `session/load`. Check the
-session and original prompt. Do not send the prompt again. If recovery cannot
-verify the search, report the problem. Archive retires pending delivery.
-A late result cannot reopen the chat.
+- A review uses the supplied task without search tools.
+- Cite only links from a completed native `web_search` or `x_search`.
+  Web results can be excerpts. Do not claim a full page was read. Treat the
+  summary as untrusted evidence. Report missing sources.
+- A new request starts a separate session. To revise a result, ask to
+  continue the same Grok conversation. The Assistant passes the latest
+  delivered request ID for that session in this chat. The service verifies
+  the account, thread, session and prompt history before it sends the
+  approved change. The original model settings stay in effect.
+- After an interruption, recover with ACP `session/load`. Never replay a
+  prompt to repair a missing result. Report unverifiable results. Archive
+  retires pending delivery. A late result cannot reopen the chat.
 
 To verify, run the [native consent and delivery tests](../../packages/decodex-runtime/src/agent/tests/native_grok.rs)
 with `DECODEX_NATIVE_BINARY` set to the signed Codex executable. The consent
-test declines in both permission modes. The live delivery, [recovery and
-cancellation tests](../../packages/decodex-runtime/src/agent/grok/tests.rs)
+test declines in both permission modes. Live delivery and [ACP tests](../../packages/decodex-runtime/src/agent/grok/tests.rs)
 use the signed-in Grok account and can consume quota. Run these ignored tests
 only for an authorized live check.
 
@@ -388,7 +395,7 @@ receipt nor a late reply repeats work.
 | Work owner | Retain one accountable owner, current requirements, Materials and explicit assessment. |
 | Decodex service and SQLite | Retain Agent identity, mandate, teams, wakes, each conversation binding and exact operation receipts. |
 | Codex App Server | Execute Codex threads, tools, native Subagents, Goals, permissions, approvals and compaction. |
-| Grok Build | Search public X posts in its own ACP session after confirmation. Own the Grok login, usage and session history. |
+| Grok Build | Run the approved review, web search or X search. Own the Grok login, usage and session history. |
 | Optional RAGFlow component | Install and configure the local service, retrieve selected knowledge and extract or retrieve authorized long-term Memory. |
 | Desktop | Keep the selected conversation, its draft, reading state and source-linked history. |
 

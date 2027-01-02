@@ -5,7 +5,7 @@ description: "The Mac client, direct Codex execution, external Agent delegation 
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture, acp, grok]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T07:42:06.772Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -153,7 +153,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2027-01-02T07:42:06.772Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -178,7 +178,7 @@ Only macOS is in scope for this cutover. Windows, iOS, iPadOS and other clients 
 
 The client and the CLI use the same service. Keep one execution path for direct chat and managed work. Store outcomes and their dependencies independently of the thread tree. A completed turn alone cannot release an input that needs a decision. Retire superseded UI, dependencies, build patches and unused dispatch paths when their responsibilities have moved. Keep working integrations and their regression checks.
 
-### Direct Codex execution and external Agents
+### Direct Codex execution and external contributions
 
 **Decision.** Keep the [Assistant identity](assistant-lifecycle.md#status-and-purpose) in Decodex. Connect to Codex App Server directly. Codex owns its threads, turns, approvals, Goals and Subagents. The client distinguishes an account usage limit from a Goal budget limit. The [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp/blob/558cc0e297894c536bd3fac80122b25a6bcb5d6e/src/ThreadGoalSnapshot.ts#L8-L60) maps both limits to one status and restricts Goal updates to an extension. Routing Codex through that adapter would lose information that determines when work can continue.
 
@@ -188,7 +188,7 @@ Keep everyday questions, project coordination and synthesis in the current Codex
 
 **Model choices.** The composer controls the current Codex conversation. Use the Codex catalog and its effort and speed options. In Settings, group sign-in and quota by account, model choices by execution environment, and continuing responsibilities by Agent. Use the provider's [ACP session options](https://agentclientprotocol.com/protocol/v1/session-config-options) when available. Keep the provider default unless the user selects a supported override. Check the actual selection before a prompt. Changing one provider must not change the other. Avoid separate dashboards and persistent controls for each provider.
 
-**External delegation.** The current macOS integration supports an [approved X search](assistant-lifecycle.md#ask-grok-to-search-public-x-posts) through [Grok Build](https://docs.grok.com/build/cli/headless-scripting). The preceding analysis, research, continuation and model selection requirements are the target design. Qualify each against the signed CLI before enabling it.
+**External contributions.** On macOS the Assistant can [request a review, web research, a public X search or a follow-up](assistant-lifecycle.md#ask-grok-for-a-contribution) from [Grok Build](https://docs.grok.com/build/cli/headless-scripting). Use the signed CLI and [native model settings](../workflows/models-and-settings.md).
 
 1. Keep the request in the original chat. For an authorized external review, use the existing Assistant MCP boundary. Bind the recipient, allowed material and expected result to that request. Do not forward the full chat, project, credentials, private memory or other tool connections.
 2. Start the provider session on demand. Negotiate the protocol and capabilities. The provider owns sign-in, billing, tools, session history and cancellation. Keep provider sessions separate from native Codex child threads. Never switch accounts, providers or billing methods to recover from failure.

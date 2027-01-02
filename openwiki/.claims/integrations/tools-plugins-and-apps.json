@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a62c5c75a8c6e0bdb519008a73edadc4b4050a5fe9b766c7d05560c5db76c984",
+  "pageVersion": "sha256:b4dfde553c5d2925cf5c444bb137af0ebddda356bd24650585c533c3dc9b9e29",
   "claims": [
     {
       "id": "claim_3f139c853db04d169600a9ee50a8d9b8",
@@ -249,19 +249,19 @@
       "statement": "Use Skill in the composer + menu opens the existing native skill picker. It filters enabled skills from the selected workspace and account by name or description and adds the exact name and absolute path to the draft without sending.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L467-L488",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L470-L491",
           "version": "repo-lines-v1:sha256:a7bf963e9d0cacf7b4c64268628d2ba8c9017dc4b3ffe5efa703059a9b99466b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3M2U1MTdlZDZiNzNmOGQ2YmUzODJhMGJkNTY5NmRlMWM2NTgwY2JhN2RmYTkwZjE4M2NmYjQ3N2NiZmFjZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwZDg3OGViNmY4ZjY4NDNmMzIzYzgxMDVmZWU2NjBkMGJlZGQ1ZTNiYjU3NGU1YjRlNWZiMzllMzY4Mjc3OWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiZWE0YWY1YTBiMDczNzRiMWRiMzJkNDc4YTI2YjMyYTgxZDYzNjcwM2U1ZDFkYWQyODVhOWM2ZDBiYmZlMWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhMmViMDk1MDI1M2Q5MWRlZjFjNDM1NjI1ZGJjODExMzBhMzk0NzhmMzk1MmU2Zjc2NjI0NmU3OGM5Y2JhMjkifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L836-L839",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L839-L842",
           "version": "repo-lines-v1:sha256:58064424c087716e32b6d08c3a27ef504b0e3b5c20a3c7425a855ddc189726d9:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWIxOWQ3NmY5ODc3MTkzOGFhZTdkYzk5YjhhZjUwODIzOTAxMWNiYzY2MWM2MmI0NjhkYzU5NmFmYTNiZTFjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTJkNDMyNGQ3ODQzZWNiNGVlYTc3NTkzMzU0MDA3MzE0MGI4ZjYxNzEwMmY5YzIxNTgzNjA1NDdhZTU4ZWE1NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzdhZWFlMzZmNzE1YzdkYzVkYTdiN2EyOGFlMzYyYWQyMGRhYzg3NWM4NjAxM2ZmZTU0YzcwYTFmMWUzNDY0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDU2MGU2MGE2NGRlNjgyOWZlNWFiODQxMWQ3Nzk2YzhlMDgwNTQ0MTIzYWExMTczYjlmZTUxMjdkZmY1N2I1MSJ9"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L836-L850",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L839-L853",
           "version": "repo-lines-v1:sha256:78892d1c58adee8cad720d157fda7374028e01e0933df2d4669b9d4cc3d414fc:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiMTlkNzZmOTg3NzE5MzhhYWU3ZGM5OWI4YWY1MDgyMzkwMTFjYmM2NjFjNjJiNDY4ZGM1OTZhZmEzYmUxYzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmMDViMjY1NmEyYzY3MmMwYWFmYzAzYWNiMGI1NjQ1YTgzN2ViOWQ4ZjIyOTVjMTE1OTU2NDZkYmM5MDViNDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM3YWVhZTM2ZjcxNWM3ZGM1ZGE3YjdhMjhhZTM2MmFkMjBkYWM4NzVjODYwMTNmZmU1NGM3MGExZjFlMzQ2NGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3MjJhNzgwMjRkOGVkMzkzMzFkZTA3ZGY4ZGVlNmQwMmMwNmZjOTllMTZlZjkwNWFiMzAyNzZlNjNmZjYyNDMifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/composer.rs#L879-L888",
+          "resource": "repo://apps/decodex-client/src/composer.rs#L882-L891",
           "version": "repo-lines-v1:sha256:238dd3f456093687262f24a2411142f24e64ef05d0737205fb2049ca5b44b09e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxYWQyODUyMDdmYmE0MTc2NjkxNWEzYmM0MjFhMDQ0YzdhNTFhZDc4MjU2NTlhZDI3ZTBjNmRkNThlNTU2MzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwYjYzNGFkNDEyOWVkZGM2NTRhZWUyNDY4YTM3ZDRiMjkwZWJiNTA2NjEzMzNiYmM4ODg3MGM0ODMzZDcxZjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkZjFhNDk4NjM5ODM4NTRhOTdkNDNjNzQxZGZmZjJmZmY4MTM0ZDRiM2MyNWQwNGE1MjVmYTdjNzZhNDIxZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiYTAzMzExYzBhNTYxNTc3ZTIwZWE4ODVhNmVkMWMzZjNkZjFhYjFjYjhkZjg0YzQ2NDQzYWQxOGMwY2MzYzUifQ"
         },
         {
@@ -408,29 +408,29 @@
     },
     {
       "id": "claim_a7e5fa439ba24dd0985be9ef0fe444ee",
-      "statement": "The macOS Assistant uses its existing Decodex MCP endpoint for confirmation and a separate ACP session with Grok Build's own sign-in for public X search.",
+      "statement": "The macOS Assistant uses the existing Decodex MCP endpoint for consent to a review or search. Grok Build uses its own sign-in and ACP session.",
       "evidence": [
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/grok.rs#L36-L75",
-          "version": "repo-lines-v1:sha256:2ad816735fc3eeb79f4b6b9d49f9807f757df26717014f327d8169f1b992e650:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3NGYzY2IwMDhjM2QwZmQ2Yzk5MTRjZjRhZmRlYzc3NGMzOTkzNWEyNThkOGVmOGUwMTRiOTJhNTIxMDRkZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0MjAzZWVlYTU2MDEzZTcyYWViMTUyYzBkYzFhMDg3ZjM4YTZjNjNjYzIzNjZiNjlkNTIyNjJiNTBlNTI1ODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyMGFmMjQxZjg0YzJlZGNiZTVhOGQyNDcwOTQwZjMzYWFhYmYwMGJhZGI3Y2NmNWRjODhlMjA4M2NlMTkyOWUifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/grok.rs#L39-L74",
+          "version": "repo-lines-v1:sha256:5877ead7599e5b80e80eaf5a367f2932e24b21ab6a5ec766c4495adabf4f63e7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2NTQzNmMxZjk5ODE2YjExMjgwZmVhYTFlNTdhNTcxMjI2ZDZkMzliNzI0ZjYzMDQxOTY2NmUzN2VlNTA5ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZWI4OTU3OTViNWMyNjE0YTRjYTRlMWI2MTMxN2MyNTkyMTliNGYwNDIwN2UxOTM0NjE2MGM4OTZiMzZjOWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJiYTU1MTk0ZmUyNTgyYjNiOWU5Y2UzNzgwMGFmMWFlZDI2MDBhYTFlMzJiYjIwNzg2NjY5MTQ1NjllYjFmOGIifQ"
         },
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/grok/acp.rs#L116-L140",
-          "version": "repo-lines-v1:sha256:971cd3b51de667761ca5bb60b5bcdc53eb7fb3bac022b981df2766f2aac16864:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhZTRkN2Y2OTg3NWQ0YjRjMzczZWUyZTkxZTM5MzY0ZTZiZTIzZWJlODc4NWM2YWRlNzY4ZjBiMTAxZWQwNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3Nzg2N2NiYTk0NzRlMzdlZTY0MDE0OTFiOTBiM2RmMjI2ZWExZGI4MTEwNDU1YzMwNjU4ZjViY2IzOTlhYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNhZTcxN2NiZmJjNWNlY2RlMGQyM2M5MmY0YzU1NWE0MjZjYWJhMmQ1OTg1YWU4MTI4MjJlMjNiOTQyNzkyMjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljOTUyZmU4NDdlNDZiZmIwYzI0NGViMDlkNDUzMmJjYzRkMzk5OGRhNzZkNTdlYzE3MTg3OTk5YmQ2NDQ2YWUifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/grok/acp.rs#L193-L216",
+          "version": "repo-lines-v1:sha256:e70cca225ec367c5f4744da8cd594d00d36a874d238f07ab577ce35012bfa5d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYwOWFkNzZhYjQyMTBjMWNmOGQ3OWE3N2Q0YWI0NzI5NWM3MjgzNjM1NGJkZWU3MjI2MTU5MGM2MDY2YzY2Y2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNjZiZDhmNzBjZjVkMjU0NWU2YmRkOGJmM2FlYTEyN2RiYzQwYTIyYWExZDUxOWM0MGU5NTBhZTExMmMyNDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2NjNkZmQ0MTUzMWVjMGMxZDA1NGJjNjQxZDc5ZTU4YWI0ZmY0MDA2NjcwZGQ0NmNlOTUxMmU5ZWM3M2QzODIifQ"
         },
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L106-L116",
-          "version": "repo-lines-v1:sha256:d52c2bc86d914b75e3ee2d331a64325be5471bea0cb35daae3e3d9a14be8bcdb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1OWE1YjAxZjJlNjU0ZjdjNWUwYWNkZmNkYjVkNGI4YWM3ZTIzOGQ2ZTk2ZDQ3MGQ4NDIxMmMyODAzOWU4NjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkwM2RjYThlMzBjZWQwYzk2NDZlOGJmODQwOGZjMGZhZDY4Yzk1ZmJjZWIxYTM0YTU2MGFjNDNjYjA5NzY3YzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgxMmUwMDgwNzNmMDZlNTM1NDIzYTBjYzVmN2Y3OWMzNjczMWYxOGE1YzMzNGVkMWM1ZDQ3NDM4OTVhOWEwODMifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L359-L379",
+          "version": "repo-lines-v1:sha256:6bf40505e8804220130966cce63531334ed7d4d3d0f5b661c0ebabf2d9e3142b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ODY3M2ZjYThhYjQxYzlkYmU1ZTRjNWMyN2U2ZWMyMmY3NTM1NzczODQ1NzU3ZTJiN2U1Y2IzMjM3OGVmMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzZjk0YTViZWY1ODIwMTUwNzZlMGVkNDliOGE1NmM3ZDQyYmY4YzEwMWQyZGIxMDQ2MzkxYzU0NzQ1MzdmMGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzOGIwMjJiYThlMDBlNmY5MzFiYTkzZWNkNjJhYmFjZmE3NTMwMWNjODdhYzVkYzk0NGM5YzRhZGUzNWI5Y2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhZDEzYzU5NmEyMDhjZTIxMmJjOWVmNzU1YWM2NGIyMGUzMTBhZjk2ZmM2NzJjYjRkN2YzN2I2MGRlMTU1NTkifQ"
         },
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L359-L373",
-          "version": "repo-lines-v1:sha256:07fd10c71f3b48ebdabe32a2b191897ea2e095053300d0ff653b4421c815c093:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0ODY3M2ZjYThhYjQxYzlkYmU1ZTRjNWMyN2U2ZWMyMmY3NTM1NzczODQ1NzU3ZTJiN2U1Y2IzMjM3OGVmMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwMjk2YTNjMDQ3OGYxMTMxZDFjMzQ1ODI0YjA5ZDhjMTMwZDg3NmFkM2Q5Nzc2NjY4ZDIyNjE1YzkzNWIwMzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzOGIwMjJiYThlMDBlNmY5MzFiYTkzZWNkNjJhYmFjZmE3NTMwMWNjODdhYzVkYzk0NGM5YzRhZGUzNWI5Y2QiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkNzA1YzZlOTY3MzcxODk3ZjVhMTljZjgyM2E0Mzk0YjI2NWM0NDYyNDEwYzc4ZGYwOTNmYmU0MTBkNzk4NTMifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L519-L522",
+          "version": "repo-lines-v1:sha256:146931c9c52f605128e4dd87e28b8306f8c385b118708de59103887c2212616b:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZDY4YWYxY2E0Y2Y5MDU5NWZmODYzNjc1NzEyYmEyNWQ5ZWMzMTM4Y2Q4OGMxMjZkZWI0MGYwYjI0NWFjMzhkOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjRlZmM0OTQxOGQyNmRjZjEyOWIyMmE2YWEyMTEwOGNlZWMzNzY3N2EzMmQwOGU5ZDVmZWUzNWRkYTY2YmI5ZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2MyNjFiM2MyY2YxY2I2NjE0YTJkOGMyOTM5NzhiNjQwZDdjMTdhYWQ2MzFiMTM3NGFlODNjOTU0M2E3MzAzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDUyZjMxYTFkNmJmNTYzNjM3NjJkY2Y4ZjA2ODJjNzJiOTE0ZWQ1ZWQ4M2I0NTVkMTkyODA5ZTE1YjQ3ZjNlYiJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-02T04:29:40.265Z"
+    "at": "2027-01-02T08:42:49.159Z"
   }
 }

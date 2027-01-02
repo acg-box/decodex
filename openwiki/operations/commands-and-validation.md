@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
@@ -231,7 +231,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Commands and validation
@@ -277,17 +277,20 @@ Initialize the built-in Assistant without sending input with `decodex agent assi
 
 Assistant is built in and available from the sidebar by default. Its first use initializes an idle Agent. It has no Enable control in Components. Continuing instructions, teams and duties stay in chat. See [the lifecycle](../decisions/assistant-lifecycle.md) for supported operations and ownership.
 
-For [public X searches](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts) on macOS, set `DECODEX_NATIVE_BINARY` to the signed Codex executable. The first check uses a controlled model response and declines the search in both permission modes. It does not submit a Grok prompt.
+For [Grok contributions](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) on macOS, set `DECODEX_NATIVE_BINARY` to the signed Codex executable. The first check uses a controlled model response and declines the search in both permission modes. It does not submit a Grok prompt.
 
 ```sh
 cargo +stable test --locked -p decodex-runtime --lib native_grok_requires_explicit_consent -- --ignored
 ```
 
-The following checks use Grok Build's current sign-in and can consume Ultra quota or incur charges. Run them only with authorization. The delivery check uses a controlled Codex model response and real Grok search. Recovery opens a new process and checks the saved citations. The last check requests native cancellation.
+The following checks use Grok Build's current sign-in and can consume Ultra quota or incur charges. Run them only with authorization. The catalog check reads the model options. The delivery check uses a controlled Codex model response and real Grok search. Recovery opens a new process and checks the saved citations. Check a public schedule, change one time in the same session and verify an independent web search. The last check requests native cancellation.
 
 ```sh
 cargo +stable test --locked -p decodex-runtime --lib native_grok_live_inbox -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_catalog -- --ignored
 cargo +stable test --locked -p decodex-runtime --lib live_ultra_search_and_recover -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_independent_review_and_followup -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_research -- --ignored
 cargo +stable test --locked -p decodex-runtime --lib live_ultra_cancel -- --ignored
 ```
 

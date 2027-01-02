@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -87,7 +87,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-af59331de188e4c4b526e374
     resource: repo://packages/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Native tools and connection ownership
@@ -100,7 +100,7 @@ MCP status uses the server name and its optional native environment ID as the re
 
 Codex owns native tool discovery, filtering, plugin activation and execution. Decodex must not create a second MCP connection or a local tool-policy engine to imitate native behavior. Exact server and plugin names are identities, not display aliases.
 
-The personal Assistant can [ask Grok to search public X posts](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts). Codex uses the existing local MCP endpoint for the request and confirmation. The service connects to Grok Build over ACP. Grok Build uses its own sign-in.
+The personal Assistant can [ask Grok for a review, web search or X search](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution). Codex uses the existing local MCP endpoint for the request and confirmation. The service connects to Grok Build over ACP. Grok Build uses its own sign-in.
 
 ### External MCP sign-in on macOS
 

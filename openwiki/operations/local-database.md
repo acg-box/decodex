@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -91,7 +91,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Local database operations
@@ -187,7 +187,7 @@ The managed RAGFlow component keeps its private installation receipt, generated 
 
 Assistant configuration, team membership, independent wakes, context intent/acknowledgment/bootstrap receipts and external import receipts reuse the immutable `agent_inbox_events` journal. They use the `assistant_internal_*` event namespace and stay out of ordinary transcript pages. Public `assistant_message` and delegated `assistant_instruction` retain their separate meanings.
 
-For an [approved Grok search](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts), the same journal binds the query and Grok session ID to the original message, thread and turn. The result and cancellation share a receipt key. Only the first can commit. The desktop shows the Assistant's report and omits the raw `grok_result` event. Grok Build keeps its own session history.
+For an [approved Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution), the same journal binds the query, task, account identifier, model settings, prompt history digest and Grok session ID to the original message, thread and turn. The result and cancellation share a receipt key. Only the first can commit. The desktop shows the Assistant's report and omits the raw `grok_result` event. Grok Build keeps its own session history.
 
 A context transition changes the existing Agent binding and appends the existing `agent_thread_revisions` relationship in one immediate transaction. It preserves queued input, Work and independent duties. Exact native creation and import receipts remain authoritative after a missing reply; semantic Memory is not the delivery ledger. Explicit native Agent archive cancels future duties, while retirement of an old Assistant context does not call archive cleanup.
 

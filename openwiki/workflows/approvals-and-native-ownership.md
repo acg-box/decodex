@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -51,7 +51,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-0bb19c6e2188edbd42bcf944
     resource: repo://packages/decodex-runtime/src/agent/native_subagents.rs
-generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Approvals and native request ownership
@@ -70,7 +70,7 @@ A pending command, permission request or question uses the input area of its con
 
 A local command can start collapsed if it has one short reason and a choice to allow it once. Open the details first for terminal input, a remote environment, extra permissions, a network approval or unfamiliar decisions. An empty or multiline reason also opens the details. The reason describes the request. It does not change the command or prove that it is safe.
 
-For a [public X search](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts), review the text and the Ultra usage notice in the composer. **Send to Grok** answers the required MCP field in one step. **Cancel** declines this request. The shortcut applies only to the matching Decodex form.
+For a [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution), check the task, the exact text and the Ultra usage notice in the composer. **Send to Grok** answers the required MCP field in one step. **Cancel** declines this request. The shortcut applies only to the matching Decodex form.
 
 When the request leaves the pending list, clear its details even if the same turn continues. Ignore a late response for that request. This keeps old controls out of the next decision.
 

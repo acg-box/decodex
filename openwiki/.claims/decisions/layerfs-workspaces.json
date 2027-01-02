@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:dece519f473304b68c64e4e7b8536474256018af35ce68f277915546604177c3",
+  "pageVersion": "sha256:657cc91701f642cb85b921fa6b79bdfee7bb752e74fc783042682d03cc801a72",
   "claims": [
     {
       "id": "claim_cc2db68a1722401fb0bec9c1ec0b2e2d",
@@ -145,8 +145,8 @@
       "statement": "The managed tool admits independent drafts only for a current assignment and checks native permissions and the actual workspace before sending input.",
       "evidence": [
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L461-L533",
-          "version": "repo-lines-v1:sha256:1002baabeee6782d0b9b75349b529b787957c7ac52da1fc3fc90fa7e5c441269:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM5NGQ3NzAzYzJkNzk2ZjIwNmM2MWUzNTUyNjZlOTg3ZGUxMjI5ZGZiNzc1YTI4ZTQ4MGZiZGNjMTJiMjgyZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUzMzBlZTcyNDRhYzZiY2E5NDZiNDQ5Y2QwMWQzYjY4MGVkYWM2Nzk5ZTM4ZGZjOTBjZmQ3ODJmMTUwODEzNzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFmYzM2M2Q5ZjY1MjYxYmExODhkNGQ2ZDVmZjgyOWZjOGI4MmI3ZmEyNzNlMzc3MDcxYjZmYTE5YTBjZDZlN2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhMjQ5NTdjOGRlNDgwZDUyZjY4YTI1YzE3OGRkZmUwMjU4MWQ0NDU5ZjU0ODRmN2MzMWU3OTQ0NjUxZTkyZDkifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/managed_tools.rs#L461-L563",
+          "version": "repo-lines-v1:sha256:b37844122d77d74a9d861d8f53d07fa76b4f101a32e169626fd1a4e74a638a8a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjOTRkNzcwM2MyZDc5NmYyMDZjNjFlMzU1MjY2ZTk4N2RlMTIyOWRmYjc3NWEyOGU0ODBmYmRjYzEyYjI4MmY4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxZmMzNjNkOWY2NTI2MWJhMTg4ZDRkNmQ1ZmY4MjlmYzhiODJiN2ZhMjczZTM3NzA3MWI2ZmExOWEwY2Q2ZTdiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIwYTQzZTYxMWJmNTBmYjI3MmU2ZjY3ODQ0MWE1ZTE4YWM5OWNhNDg2Mjc1MWQxZWU1ZjBiZjI0YTE0Y2M3ODU2In0"
         },
         {
           "resource": "repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs#L144-L197",
@@ -369,6 +369,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-02T04:29:40.265Z"
+    "at": "2027-01-02T08:42:49.159Z"
   }
 }

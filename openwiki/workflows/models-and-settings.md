@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -29,8 +29,6 @@ sources:
     resource: repo://apps/decodex-client/src/composer/voice/preferences.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
-  - id: openwiki-source-51a14bd446758b265b124f59
-    resource: repo://apps/decodex-client/src/overlay.rs
   - id: openwiki-source-a36a5dec1722b98088801a8a
     resource: repo://apps/decodex-client/src/requests/forms.rs
   - id: openwiki-source-0065b7ba52ef388a466ae5a2
@@ -47,6 +45,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/general.rs
   - id: openwiki-source-f1814041f71d2891eea4256e
     resource: repo://apps/decodex-client/src/settings/memory.rs
+  - id: openwiki-source-3fefe234b7f5f5178979b504
+    resource: repo://apps/decodex-client/src/settings/models.rs
   - id: openwiki-source-7c9a04d7fd7bd2ea43bed14c
     resource: repo://apps/decodex-client/src/settings/reasoning.rs
   - id: openwiki-source-d37bbd710dfcf123ed91af8d
@@ -103,6 +103,8 @@ sources:
     resource: repo://packages/decodex-database/schema.sql
   - id: openwiki-source-311302706dd3a6eca6d513a0
     resource: repo://packages/decodex-database/src/agent_cost_observations.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
   - id: openwiki-source-a90280daff1d04ccd5025fd5
     resource: repo://packages/decodex-protocol/src/desktop_drafts.rs
   - id: openwiki-source-fcaf16fe3cd805fbbe7247ae
@@ -163,6 +165,14 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent.rs
   - id: openwiki-source-1980c27cade944e9e6241eea
     resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
+  - id: openwiki-source-8f3daab07d3956b4e6161a8c
+    resource: repo://packages/decodex-runtime/src/agent/grok/models.rs
+  - id: openwiki-source-a79e93538806e47a13a8223a
+    resource: repo://packages/decodex-runtime/src/agent/grok/tests.rs
   - id: openwiki-source-92e8cf8eace18b82cd2a9f4f
     resource: repo://packages/decodex-runtime/src/agent/image_generation.rs
   - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
@@ -185,7 +195,7 @@ sources:
     resource: repo://packages/decodex-runtime/tests/native_qualification/thread_settings.py
   - id: openwiki-source-8fe6f1557e5d45d88b34bd0a
     resource: repo://scripts/macos/generate_workspace_symbols.swift
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Model selection and settings ownership
@@ -193,6 +203,27 @@ generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
 ## One native settings owner
 
 Codex owns the effective model catalog, task configuration, provider admission and execution settings. Decodex reads and presents these values through a retained connection. Catalog, directory, account, process and task identity belong to the observation. Absent native reasoning and service-tier values can mean unknown or inherited; metadata reads must not silently turn them into explicit overrides. A conversation with no reported model uses the startup model policy described below. Current local execution settings carry one exact `service_tier`, with no duplicate `fast` flag. A new-conversation draft includes explicit creation intent; every submitted ordinary turn includes its overrides object.
+
+## Grok contributions on macOS
+
+Use **Settings > Accounts** for Grok Build sign-in and weekly usage.
+**Settings > Models** reads model choices separately. Opening the model
+list does not create a session or require a usage report.
+
+- **Codex** controls the current chat, default speed and reasoning slider.
+- **Grok** controls new [Assistant contributions](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution).
+  A follow-up uses the original Grok session and settings. The composer
+  still controls Codex. Changing a Grok setting leaves the Codex thread open.
+- Select a Grok model first. Switching models loads its defaults. Reasoning
+  and speed appear only when the model has more than one choice.
+  Select the values marked **Default** to follow Grok Build.
+
+Grok Build advertises its catalog in `_meta.modelState` during ACP
+initialization. Show first-party `grok-` models with the `grok-build-plan`
+type. Exclude automatic routing and third-party models. Before sending, use
+`session/set_config_option` for changes to `model`, `reasoning_effort` and
+`fast`. Read each response and verify all selected values. If the requested
+combination is unavailable, stop before the prompt.
 
 ## Retained choices
 
@@ -205,13 +236,13 @@ Codex owns the effective model catalog, task configuration, provider admission a
 | Exact model ID, effort and service tier | Explicit execution intent, with native validation and inherited settings preserved |
 | Ordinary model fallback | A retained automatic policy for an idle task after current recovery evidence; it does not replay input |
 | Permissions | Composer shield: Ask for approval, Approve for me, Full access or Read-only for the selected conversation |
-| New-conversation defaults | Settings > Agents; apply only when a new conversation starts |
+| New-conversation defaults | Settings > Agents for permissions and Settings > Models > Codex for speed |
 | Speed | Model menu for all available speeds. |
 | Review Details | Global optional bounded private reviewer output and lifecycle observations |
 
 ## Find the retained switches
 
-From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Agents**, **Appearance**, **Shortcuts**, **Components** and **Diagnostics**. The content column is up to 620 points wide and uses compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts uses one card per account, with identity and actions above the quota meters. See [Accounts and routing](../operations/accounts-and-routing.md#account-rows-and-details). Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use inset content with distinct headings, normal control text and secondary guidance. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
+From top to bottom, the Settings sidebar lists **General**, **Accounts**, **Models**, **Agents**, **Appearance**, **Shortcuts**, **Components** and **Diagnostics**. The content column is up to 620 points wide and uses compact Settings typography. General groups the app version and Check for updates under Updates; there is no separate Updates page. Sparkle retains the application update flow. Related preferences share a quiet bordered panel under a distinct section heading. Names, values and supporting explanations have separate text roles. Accounts uses one card per account, with identity and actions above the quota meters. See [Accounts and routing](../operations/accounts-and-routing.md#account-rows-and-details). Add account and model verification use the shared primary button. Component rows retain complete reported versions, including original prefixes, punctuation, build information and commit suffixes. Help text explains a choice, scope, cost, data effect, compatibility limit or recovery action. Self-explanatory controls avoid duplicate captions. Component, MCP and Diagnostics details use inset content with distinct headings, normal control text and secondary guidance. Local notices, warnings and errors share one compact inset row with an icon and quiet tone fill. Text, icons and recovery buttons align vertically at the center. Recovery buttons stay with the affected message. If Codex setup fails, a short message directs you to the setup details. Expand Codex to inspect the original error and the available component action.
 
 Open **Shortcuts** to change application bindings or look up macOS editing commands. The macOS list is read-only. In the composer, Return or Command-Return sends the message. Shift-Return, Option-Return and Control-Return insert a line break. Option-Tab inserts a tab. Tab accepts an available suggestion. Finish an active input method composition before sending.
 
@@ -225,7 +256,7 @@ Use the page refresh icon to check available components together. Expand a row t
 
 Install EGM, Archify or RAGFlow in **Components** when needed. These optional components do not block ordinary chat.
 
-In **Settings > Agents > Conversations**, choose **Default permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. The **Default speed** setting provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
+In **Settings > Agents > Conversations**, choose **Default permissions** for a new draft. An explicit shield choice for a draft takes priority over later changes to the default. In **Settings > Models > Codex**, **Current chat** uses the same selection as the composer. **Default speed** provides Standard, Fast and Ultrafast choices. The active model determines which choices are available for a turn.
 
 Appearance uses one page scroll area for all theme previews. Preview cards wrap to fit the available width and can truncate long names. Each theme has a light and dark palette. Selecting a theme keeps the selected **Color scheme**. **System** follows your Mac’s appearance.
 
@@ -335,7 +366,7 @@ Hover over a stop to preview it in the **Reasoning** row. For example, **Medium 
 
 The slider follows the levels and order that the selected model returns. The model button's accessible name includes the effective reasoning level when shown. Persistent is a regular stop when the provider offers it. Do not infer it from a model name, account plan or app version.
 
-Open **Settings > Agents > Conversations > Reasoning slider**. The button shows the number of selected levels. The menu lists all advertised levels and selects all of them by default. Check or clear several levels without reopening the menu. This preference applies to this Mac. Select the last hidden level again to include all current and future levels. The slider follows the order and availability reported by the current model. If none of your preferred levels match, the slider shows the model's supported levels without changing your preferences.
+Open **Settings > Models > Codex > Reasoning slider**. The button shows the number of selected levels. The menu lists all advertised levels and selects all of them by default. Check or clear several levels without reopening the menu. This preference applies to this Mac. Select the last hidden level again to include all current and future levels. The slider follows the order and availability reported by the current model. If none of your preferred levels match, the slider shows the model's supported levels without changing your preferences.
 
 Opening a conversation preserves its actual level. If you hid that level, the slider temporarily includes it in its native position. Choosing a visible alternative removes that extra stop. This does not change the saved filter or the levels used by Option-R. A model change keeps a supported level. If the requested stop is unavailable, the picker shows the fallback. Prefer the new model's default. If the user selected a visible stop and hid the new default, use the first visible stop the new model supports. If there is no match, keep the model default.
 

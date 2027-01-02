@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T04:29:40.265Z
+    at: 2027-01-02T08:42:49.159Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2027-01-01T11:45:34.955Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Desktop workspace and native glass
@@ -278,7 +278,7 @@ The [Cargo patch](../../Cargo.toml) applies to the workspace. Keep the registry 
 
 NSH lays out controls and handles interaction. AppKit provides glass and other visual effects. The main window lets AppKit sample the desktop under Liquid Glass. See [window glass and tint](design-language.md#hover-content-and-surfaces) for the difference between Clear and Regular. The title-bar buttons share the window background. Only the individual buttons show interaction feedback and selection. The input bar uses regular Liquid Glass. The window, [overlays](design-language.md#hover-content-and-surfaces) and menu bar have independent style choices. Use [Appearance > Materials](../workflows/models-and-settings.md#find-the-retained-switches) to set the window tint. Classic Glass can vary the opacity of the effect behind the window, input bar or overlay. Keep controls and text at full opacity.
 
-Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. At normal text size, the navigation column is 176 points wide. It can grow with the font scale, up to 36% of the window width. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
+Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. At normal text size, the navigation column is 176 points wide. It can grow with the font scale, up to 36% of the window width. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Models, Agents, Appearance, Shortcuts, Components and Diagnostics. See [model settings](../workflows/models-and-settings.md) for Codex defaults and Grok choices. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
 
 ## Reading and input
 
