@@ -1267,6 +1267,8 @@ fn editor(client: Client, answer: Option<Reply>) -> View {
 				None if matches!(answer, Some(Reply::Task(_))) => "Your answer".to_owned(),
 				None => "Type your own answer…".to_owned(),
 				Some(hint) if hint.visible() => String::new(),
+				Some(_) if suggestions::awaiting_grok(client) =>
+					"Message while Grok works".to_owned(),
 				Some(_) => "Message".to_owned(),
 			})
 			.placeholder_color(|| Hsla::from(prelude::rgb(settings::muted())))

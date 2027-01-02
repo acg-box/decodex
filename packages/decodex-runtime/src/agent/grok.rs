@@ -310,7 +310,7 @@ pub(crate) async fn account(sign_in: bool) -> Result<Option<GrokQuota>, &'static
 		cli.sign_in().await?;
 	}
 
-	cli.quota().await.map(Some).ok_or("Could not verify Ultra usage. Check Grok Build.")
+	cli.quota().await.map(Some)
 }
 
 fn parse(args: &Value) -> Option<GrokQuery> {

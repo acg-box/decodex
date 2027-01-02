@@ -65,7 +65,12 @@ pub(super) async fn run(
 	stop: &CancellationToken,
 	admit: impl AsyncFnOnce(GrokBinding) -> Result<(), &'static str>,
 ) -> Result<Value, &'static str> {
-	let (_, account) = tokio::try_join!(cli.check_usage(), cli.account())?;
+	let (_, account) = tokio::select! {
+		biased;
+
+		_ = stop.cancelled() => return Err(CANCELLED),
+		result = async { tokio::try_join!(cli.check_usage(), cli.account()) } => result?,
+	};
 
 	if request.previous.as_ref().is_some_and(|(_, binding)| binding.account != account) {
 		return Err("The original Grok account is unavailable. Nothing was sent.");

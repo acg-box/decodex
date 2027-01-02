@@ -383,6 +383,15 @@ pub(crate) fn preference_row() -> View {
 	}))
 }
 
+// The progress list omits its own root. A Grok result returns to that root directly.
+pub(super) fn awaiting_grok(client: Client) -> bool {
+	let Some(snapshot) = client.snapshot.get() else { return false };
+
+	!snapshot.assistant.pending_grok_threads.is_empty()
+		&& settings::selected_source(client)
+			.is_some_and(|owner| snapshot.assistant.awaiting_grok(Some(&owner.thread)))
+}
+
 fn eligible(client: Client) -> bool {
 	client.draft.with(String::is_empty)
 		&& !client.composer.composing.get()
@@ -444,7 +453,7 @@ fn target(client: Client, waiting: Stored<Option<Target>>, running: bool) -> Opt
 
 	// A dispatch acknowledgement is not the final answer. Do not spend a sample
 	// suggesting the user ask again while a helper is already preparing it.
-	if running {
+	if running || awaiting_grok(client) {
 		waiting.with(|last| *last = None);
 
 		return None;
@@ -759,6 +768,32 @@ mod tests {
 
 			assert!(suggestions::target(client, waiting, true).is_none());
 			assert!(waiting.with(|last| last.is_none()));
+		});
+	}
+
+	#[test]
+	fn an_approved_grok_request_defers_suggestions_only_in_its_own_chat() {
+		with_chat(|client| {
+			let owner = settings::selected_source(client).unwrap();
+			let mut snapshot = tests::snapshot(&["museum", "other"]);
+
+			snapshot.assistant.pending_grok_threads.insert(owner.thread.clone());
+			client.snapshot.set(Some(snapshot.into()));
+
+			let waiting = prelude::stored(Some(Target { owner, turn: "request".into() }));
+
+			assert!(suggestions::awaiting_grok(client));
+			assert!(suggestions::target(client, waiting, false).is_none());
+			assert!(waiting.with(|last| last.is_none()));
+
+			client.selected.set(Some("other".into()));
+
+			assert!(!suggestions::awaiting_grok(client));
+
+			client.selected.set(Some("museum".into()));
+			client.snapshot.set(Some(tests::snapshot(&["museum", "other"]).into()));
+
+			assert!(!suggestions::awaiting_grok(client));
 		});
 	}
 

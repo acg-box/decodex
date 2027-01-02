@@ -21,7 +21,10 @@ pub(super) const LOGIN: &str = "Sign in to Grok Build in Settings → Accounts."
 const FOLDER_PREFIX: &str = "decodex-grok-";
 const FOLDER_ERROR: &str = "Grok could not open an empty, private folder for this request.";
 const INSTALL: &str = "Install the signed Grok Build CLI, then sign in under Settings → Accounts.";
-const QUOTA: &str = "Check available Grok Ultra usage in Settings → Accounts.";
+const READ_TIMEOUT: &str = "The Grok Build status check timed out. Try again.";
+const USAGE_UNAVAILABLE: &str = "Could not read Grok Ultra usage. Try again.";
+const EXHAUSTED: &str =
+	"No weekly Grok Ultra usage remains. Check the reset in Settings → Accounts.";
 
 pub(super) struct Cli {
 	binary: PathBuf,
@@ -68,7 +71,7 @@ impl Cli {
 
 		let cwd = cwd.canonicalize().map_err(|_| "Cannot open the private Grok folder.")?;
 		let cli = Self { binary, home, scratch, cwd };
-		let profile = cli.json(&["inspect", "--json"]).await.ok_or(INSTALL)?;
+		let profile = cli.json(&["inspect", "--json"], INSTALL).await?;
 
 		if !isolated(&profile, &cli.cwd) {
 			return Err(
@@ -109,17 +112,17 @@ impl Cli {
 		cmd
 	}
 
-	async fn json(&self, args: &[&str]) -> Option<Value> {
+	async fn json(&self, args: &[&str], unavailable: &'static str) -> Result<Value, &'static str> {
 		let out = tokio::time::timeout(Duration::from_secs(15), self.command().args(args).output())
 			.await
-			.ok()?
-			.ok()?;
+			.map_err(|_| READ_TIMEOUT)?
+			.map_err(|_| unavailable)?;
 
 		if !out.status.success() {
-			return None;
+			return Err(unavailable);
 		}
 
-		serde_json::from_slice(&out.stdout).ok()
+		serde_json::from_slice(&out.stdout).map_err(|_| unavailable)
 	}
 
 	pub async fn account(&self) -> Result<String, &'static str> {
@@ -127,7 +130,7 @@ impl Cli {
 	}
 
 	pub async fn identity(&self) -> Result<Option<String>, &'static str> {
-		let user = self.json(&["whoami", "--format", "json"]).await.ok_or(LOGIN)?;
+		let user = self.json(&["whoami", "--format", "json"], LOGIN).await?;
 
 		if user["status"] == "unauthenticated" && user["isAuthenticated"] == false {
 			return Ok(None);
@@ -160,14 +163,16 @@ impl Cli {
 		self.account().await.map(|_| ())
 	}
 
-	pub async fn quota(&self) -> Option<GrokQuota> {
-		let usage = self.json(&["usage", "--json"]).await?;
-
-		quota(&usage)
+	pub async fn quota(&self) -> Result<GrokQuota, &'static str> {
+		read_quota(|| self.json(&["usage", "--json"], USAGE_UNAVAILABLE)).await
 	}
 
 	pub async fn check_usage(&self) -> Result<(), &'static str> {
-		self.quota().await.filter(|q| q.used_basis_points < 10_000).map(|_| ()).ok_or(QUOTA)
+		if self.quota().await?.used_basis_points >= 10_000 {
+			return Err(EXHAUSTED);
+		}
+
+		Ok(())
 	}
 
 	pub fn agent(&self, kind: GrokKind) -> Command {
@@ -272,8 +277,24 @@ fn quota(report: &Value) -> Option<GrokQuota> {
 	Some(GrokQuota { used_basis_points: (used * 100.).floor() as u16, resets_at })
 }
 
+// The native usage command can time out while the background service starts.
+// Repeat a failed read once. A plan report is final, including when quota is exhausted.
+async fn read_quota<F>(mut read: impl FnMut() -> F) -> Result<GrokQuota, &'static str>
+where
+	F: Future<Output = Result<Value, &'static str>>,
+{
+	let report = match read().await {
+		Ok(report) => report,
+		Err(_) => read().await?,
+	};
+
+	quota(&report).ok_or("Could not verify the weekly Ultra plan. Check Grok Build.")
+}
+
 #[cfg(test)]
 mod tests {
+	use std::future;
+
 	use crate::agent::grok::cli::{self, Value};
 
 	#[test]
@@ -344,5 +365,25 @@ mod tests {
 		changed["loginPolicy"]["authProviderCommand"] = serde_json::json!("custom");
 
 		assert!(!cli::isolated(&changed, cwd));
+	}
+
+	#[tokio::test]
+	async fn retry_only_a_failed_usage_read_and_keep_timeout_distinct_from_exhaustion() {
+		let report =
+			serde_json::json!({"status":"ok","plan":"Ultra","period":"weekly","usedPercent":100});
+		let mut reads = [
+			Err(cli::READ_TIMEOUT),
+			Ok(report),
+			Err(cli::READ_TIMEOUT),
+			Err(cli::READ_TIMEOUT),
+			Ok(serde_json::json!({"plan":"unknown"})),
+		]
+		.into_iter();
+		let mut read = || future::ready(reads.next().unwrap());
+
+		assert_eq!(cli::read_quota(&mut read).await.unwrap().used_basis_points, 10_000);
+		assert_eq!(cli::read_quota(&mut read).await, Err(cli::READ_TIMEOUT));
+		assert!(cli::read_quota(read).await.is_err());
+		assert!(reads.next().is_none());
 	}
 }
