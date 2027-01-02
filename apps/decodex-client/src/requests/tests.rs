@@ -24,8 +24,8 @@ use decodex_protocol::{
 	WireText,
 };
 
-struct LongCommandFixture;
-impl Component for LongCommandFixture {
+struct RequestFixture<const GROK: bool>;
+impl<const GROK: bool> Component for RequestFixture<GROK> {
 	type Event = NoEvent;
 	type Props = ();
 
@@ -43,14 +43,19 @@ impl Component for LongCommandFixture {
 		let params = serde_json::json!({"reason":"Create a separate label for the exhibit?",
 				"command": "echo 'a long line from a document'\n".repeat(70),
 				"availableDecisions":["accept","cancel",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["echo"]}}]});
+		let (method, kind, params) = if GROK {
+			(MCP, "server_request_pending", grok_params())
+		} else {
+			(COMMAND, "permission_pending", params)
+		};
 
-		client.request.set(Some((71, Rc::new(details(COMMAND, &params)))));
+		client.request.set(Some((71, Rc::new(details(method, &params)))));
 
 		let event = AgentPendingEventDto {
 			id: 71,
 			work_item_id: "selected".into(),
 			source_event_id: "native".into(),
-			event_kind: "permission_pending".into(),
+			event_kind: kind.into(),
 			created_at_micros: 1,
 			is_blocking: None,
 			delivery_claimed: false,
@@ -79,13 +84,20 @@ impl Component for PanelFixture {
 	}
 }
 
+fn grok_params() -> Value {
+	serde_json::json!({"mode":"form","serverName":"decodex","message":"Smithsonian museum reopenings",
+		"requestedSchema":{"type":"object","properties":{"sendToGrok":{"type":"boolean",
+			"title":"Send to Grok Build?",
+			"description":"X search · Grok Ultra. Extra charges may apply."}},"required":["sendToGrok"]}})
+}
+
 #[test]
 fn a_long_command_keeps_the_action_pair_and_summary_inside_the_composer() {
 	for width in [320., 390., 880.] {
 		let mut core =
 			Core::new(ApproxTextEngine, prelude::size(prelude::px(width), prelude::px(360.)));
 
-		core.mount_root(&Root::new::<LongCommandFixture>(|| ()));
+		core.mount_root(&Root::new::<RequestFixture<false>>(|| ()));
 
 		let batch = core.commit().unwrap();
 		let find = |name: &str| {
@@ -365,5 +377,57 @@ fn confirmation_describes_only_the_sent_response() {
 
 	for obj in [serde_json::json!({"decision":"accept"}), serde_json::json!({"answers":{}})] {
 		assert_eq!(super::confirmation(&obj), Some("Response sent."));
+	}
+}
+
+#[test]
+fn grok_request_has_one_explicit_action_and_one_way_out() {
+	let params = grok_params();
+	let fields = decodex_protocol::mcp_request_fields(&params).unwrap();
+
+	assert!(forms::grok_notice(&params, &fields).unwrap().contains("Ultra"));
+
+	let mut other = params.clone();
+
+	other["serverName"] = serde_json::json!("other");
+
+	assert!(forms::grok_notice(&other, &fields).is_none());
+
+	let mut missing = fields.clone();
+
+	missing[0].description = None;
+
+	assert!(forms::grok_notice(&params, &missing).is_none());
+	assert!(
+		requests::answer(
+			&details(MCP, &params),
+			&params,
+			serde_json::json!({"action":"accept","content":{"sendToGrok":true},"_meta":null})
+		)
+		.is_ok()
+	);
+
+	for width in [320., 880.] {
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(width), prelude::px(360.)));
+
+		core.mount_root(&Root::new::<RequestFixture<true>>(|| ()));
+
+		let batch = core.commit().unwrap();
+		let find = |name: &str| {
+			batch.items.iter().find_map(|item| match item {
+				MountItem::ViewProps { id, props, .. }
+					if props.accessibility.label.as_deref() == Some(name) =>
+					Some(*id),
+				_ => None,
+			})
+		};
+		let cancel = core.measure(find("Cancel").unwrap()).unwrap();
+		let send = core.measure(find("Send to Grok").unwrap()).unwrap();
+
+		assert_eq!(cancel.page.y, send.page.y);
+		assert!(cancel.page.x + cancel.frame.size.width <= send.page.x);
+		assert!(send.page.x + send.frame.size.width <= prelude::px(width));
+		assert!(find("Submit response").is_none());
 	}
 }

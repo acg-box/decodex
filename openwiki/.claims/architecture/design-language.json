@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c5c8cdb4ff1ffcad5bd646debe2f38e8523fc08dcf827c60bcb39849da4d099e",
+  "pageVersion": "sha256:02ad9786e97abe6b0c9e190ef6b90123938a0f52a4678786e869a6ded87bdc16",
   "claims": [
     {
       "id": "claim_b70a9c3fa68642d29871a42ed05c1114",
@@ -845,7 +845,7 @@
       "statement": "The notification header uses 24-point square toolbar buttons with 4-point gaps. Quiet mode exposes its checked state and changes the bell symbol and tint.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1431-L1482",
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1468-L1519",
           "version": "repo-lines-v1:sha256:65bc598ebd3cd1a260e306fd961e993139f96604815d6157a69e1e38a6c3563e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzYWM2MmMzOWE5M2EwNmQ4MDVmOGQ0M2M3ZDkzZDYyZjJiYmU0YzVlZDAzZTBhNTNlYmE5NThmNDE2Y2YxMjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0Y2Y5ZjBjZDc3ZjBjNjEzZTY4MjQ5MzAwYjIwMDk0MGVmNTIzMDUzNDQ4MzMxNzNmYTNjZjEzYWE5MDY3MDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM2YjFhYjk1MDAzMDFiOGEyNTIyZDQwOGM0ODI5ODJjMzRhNGY4YzFhOGUwMjcwYWU4N2EzZjUwMDQwODA2YTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNmY2MzFlMTMwMGQzNjllNjYyOTNmYTVjMmI3Y2U1ZGUxMDI3MzBiMWMyOGQwNjRiZDQ0ODQ4YzgwZjJhYjUifQ"
         },
         {
@@ -1055,8 +1055,8 @@
           "version": "repo-lines-v1:sha256:38ed8edd8044a19a4b6d4e17c3aaac5e4bde0e51a73e3c4b296db5cd36f309ab:eyJzZWxlY3RlZExpbmVDb3VudCI6NzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3MDM4M2Y0ZGRhMmZjNmZjMmJlZDYwYWVjM2FhZDlmOTAwYTZhNTRlNDM4OWJlZWM1NjhmNGJkOWMzNGI3NjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5MmU0NjRmYjJlZWY1YjdhYTg2MGZkZDM1Yjg3Nzg2MDdmMDdiZWNjNzUzMzg1ZDg0NmI2MTk4NTg5ZDJkMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhZGVkNDZiNzJiZTAwMDZlZDY5Y2NhZDZhOTQ3MDZjYTUwNTFmM2M4OGVhY2FmODYzNjcyZmU4Y2ZmM2E0MGEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/requests/tests.rs#L28-L161",
-          "version": "repo-lines-v1:sha256:0d59bf9a1075810b49f13c6aa3b43b71440f92f32ce1492b3fa6ab52ca897e80:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjYTY0ZWFjYThlNTg1YmRiYjk4YTQ1MmQ4NGM5Yjg5OGFkODUxNTQ3MWRmYzBlNGEzZDFhMTJhZDBkYWRjNGUyIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmYTVmOGU1MjA4YzJiYTRjYjU0NGQxM2I3MjIxOWVmYzJlNmZlYmQ4ZTkzMWU5YmM5N2I5MzMwNWRmNTgzMzAyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjZTU5MTg2NGQyMDg0ZTZjYmI5YTViZTRmMGJjN2MxOWUwMWZlNDgxNjMxZThmZGMxOGU0MmYwOWE5OWRhZjI5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiY2I2Y2I5YWY4NDA3ZWQ5YTA3MWRjYTBmMGRhNjAyZmQ3NjQyMmQzOTRhMDg3M2UyOTRlMmJmZWI4OTBjMTg0In0"
+          "resource": "repo://apps/decodex-client/src/requests/tests.rs#L94-L177",
+          "version": "repo-lines-v1:sha256:5bab47642672c0b40c23d64148e2c2c90b6ab6cb26dd7d792ed4535f7fba029f:eyJzZWxlY3RlZExpbmVDb3VudCI6ODQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3Y2EyZTE0M2U3Yjc0ZDRiOTBmMjNiYzc1YTBlY2Q0ZDgwOWMxMTNkMGI0MTM2NWRjNDBlYTk4YjVkMDNjMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmOTVkMDJjOWRjYzYwYWNkY2JjZmJkOWM4ZTczOTg3MTJmOTlhZTc2YTIyNjYyNGYyYmM4ZDRiOTM1ZTBiYWMifQ"
         }
       ]
     },
@@ -1435,6 +1435,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-01T19:18:25.562Z"
+    "at": "2027-01-02T04:29:40.265Z"
   }
 }

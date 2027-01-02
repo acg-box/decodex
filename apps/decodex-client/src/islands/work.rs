@@ -74,9 +74,15 @@ struct Thread {
 	thread: String,
 	revision: i64,
 	active: bool,
+	awaiting_grok: bool,
 	native: bool,
 	slot: Option<u32>,
 	name: String,
+}
+impl Thread {
+	fn live(&self) -> bool {
+		self.active || self.awaiting_grok
+	}
 }
 
 #[derive(Clone, PartialEq)]
@@ -304,6 +310,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 					item.dispatch_state,
 					AgentDispatchStateDto::Running | AgentDispatchStateDto::Dispatching
 				),
+				awaiting_grok: snapshot.assistant.awaiting_grok(Some(thread)),
 				native: false,
 				slot: snapshot.agent_slots.get(&item.id).copied(),
 				name: work::actor_title(snapshot, item).trim().to_owned(),
@@ -326,6 +333,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 				thread: agent.thread_id.clone(),
 				revision,
 				active: matches!(agent.status.as_str(), "active" | "running"),
+				awaiting_grok: false,
 				native: true,
 				slot: snapshot.agent_slots.get(&agent.display_slot_key(&children.owner)).copied(),
 				name: agent.title.trim().to_owned(),
@@ -333,7 +341,7 @@ fn threads(snapshot: &AgentSnapshotDto, children: Option<&Children>) -> Vec<Thre
 		}
 	}
 
-	rows.sort_by_key(|t| (!t.active, t.slot));
+	rows.sort_by_key(|t| (!t.live(), t.slot));
 
 	rows
 }
@@ -357,13 +365,14 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 	};
 	let scope = if partial { "Observed" } else { "Total" };
 	let label = format!("{scope} {} tok", amount(0));
-	let active = rows.iter().zip(samples).filter(|(t, _)| t.active);
+	let active = rows.iter().zip(samples).filter(|(t, _)| t.live());
 	// The same chat can have multiple output streams. Count it once and sum
 	// each distinct stream only while it is generating.
-	let count = rows.iter().filter(|t| t.active).map(|t| &t.work).collect::<HashSet<_>>().len();
+	let count = rows.iter().filter(|t| t.live()).map(|t| &t.work).collect::<HashSet<_>>().len();
 	let value = format!("{count} live {}", if count == 1 { "chat" } else { "chats" });
 	let rate = (count > 0).then(|| {
-		speed(active.clone().map(|(_, sample)| sample)).unwrap_or_else(|| "— tok/s".into())
+		speed(active.clone().filter(|(t, _)| t.active).map(|(_, sample)| sample))
+			.unwrap_or_else(|| "— tok/s".into())
 	});
 	let mut live = Vec::new();
 
@@ -375,6 +384,13 @@ fn summary(rows: &[Thread], samples: &[Sample], partial: bool) -> Readout {
 			(None, true) if thread.native => "Subagent".into(),
 			_ => "Agent".into(),
 		};
+
+		if !thread.active {
+			live.push((name, "Waiting for Grok".into()));
+
+			continue;
+		}
+
 		let action = match sample.metrics {
 			Some(m) if m.generating => "Generating",
 			Some(m) if m.active_ms.is_some() => "Working",
@@ -500,6 +516,53 @@ mod tests {
 		assert_eq!(empty.fields.len(), 4);
 		assert!(empty.fields.iter().all(|(_, value)| value == "0"));
 		assert_eq!(work::summary(&[], &[], true).label, "Observed — tok");
+	}
+
+	#[test]
+	fn a_grok_contribution_keeps_one_chat_live_without_inventing_a_rate() {
+		let mut state = fixtures::snapshot(vec![fixtures::item("museum", None)]);
+		let read = |s: &decodex_protocol::AgentSnapshotDto| {
+			let stale = AgentOutputRate {
+				estimated: true,
+				active: true,
+				output_tokens: 10,
+				duration_ms: 500,
+				started_at_ms: 0,
+				completed_at_ms: None,
+			};
+			let sample = Sample {
+				metrics: Some(AgentThreadMetrics {
+					rate: Some(stale),
+					generating: true,
+					..Default::default()
+				}),
+				..Default::default()
+			};
+
+			work::summary(&work::threads(s, None), &[sample], false)
+		};
+
+		state.assistant.pending_grok_threads.insert("museum-thread".into());
+
+		let waiting = read(&state);
+
+		assert_eq!(waiting.value, "1 live chat");
+		assert_eq!(waiting.rate.as_deref(), Some("— tok/s"));
+		assert_eq!(waiting.live[0].1, "Waiting for Grok");
+
+		state.work_items[0].dispatch_state = decodex_protocol::AgentDispatchStateDto::Running;
+
+		assert_eq!(read(&state).value, "1 live chat");
+		assert!(read(&state).rate.unwrap().contains("20 tok/s"));
+
+		state.work_items[0].dispatch_state = decodex_protocol::AgentDispatchStateDto::Idle;
+		state.work_items[0].codex_thread_id = Some("different-thread".into());
+
+		assert_eq!(read(&state).rate, None);
+
+		state.assistant.pending_grok_threads.clear();
+
+		assert_eq!(read(&state).value, "0 live chats");
 	}
 
 	#[test]

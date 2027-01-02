@@ -18,6 +18,9 @@
 #[path = "tests/native_goal_fixture.rs"] mod native_goal_fixture;
 #[path = "tests/native_goal_recovery.rs"] mod native_goal_recovery;
 #[path = "tests/native_goals.rs"] mod native_goals;
+#[cfg(target_os = "macos")]
+#[path = "tests/native_grok.rs"]
+mod native_grok;
 #[path = "tests/native_mcp_forms.rs"] mod native_mcp_forms;
 #[path = "tests/native_misalignment.rs"] mod native_misalignment;
 #[path = "tests/native_partial_output.rs"] mod native_partial_output;
@@ -583,6 +586,16 @@ fn fixture_turns_page(request: &Value, history: &Value) -> Value {
 	serde_json::json!({"data":turns,"nextCursor":null})
 }
 
+fn private_tools() -> Value {
+	let mut names = vec!["assistant_read", "assistant_manage", "assistant_memory"];
+
+	if cfg!(target_os = "macos") {
+		names.insert(0, "ask_grok");
+	}
+
+	serde_json::json!(names)
+}
+
 fn assert_agent_resume(params: &Value, thread: &str, summary: bool) {
 	let endpoint = &params["config"]["mcp_servers.decodex"]["url"];
 
@@ -593,7 +606,7 @@ fn assert_agent_resume(params: &Value, thread: &str, summary: bool) {
 		"excludeTurns": true,
 		"config": {
 			"features.guardian_recorded_items": false,
-			"mcp_servers.decodex": {"url":endpoint,"required":true,"default_tools_approval_mode":"approve","disabled_tools":["assistant_read","assistant_manage","assistant_memory"]}
+			"mcp_servers.decodex": {"url":endpoint,"required":true,"default_tools_approval_mode":"approve","disabled_tools":private_tools()}
 		}
 	});
 
@@ -1092,7 +1105,7 @@ async fn personal_assistant_tools_and_instructions_are_not_given_to_project_agen
 
 	let project = agent.store.get_agent_work_item("project".into()).await.unwrap();
 	let ordinary = agent.work_thread_params(&project).await.unwrap();
-	let private = serde_json::json!(["assistant_read", "assistant_manage", "assistant_memory"]);
+	let private = private_tools();
 
 	assert_eq!(ordinary["config"]["mcp_servers.decodex"]["disabled_tools"], private);
 	assert!(ordinary.get("developerInstructions").is_none());

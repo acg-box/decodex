@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -51,6 +51,8 @@ sources:
     resource: repo://apps/decodex-client/src/service/actor.rs
   - id: openwiki-source-1331fe651a07e4582a41e69c
     resource: repo://apps/decodex-client/src/settings/general.rs
+  - id: openwiki-source-3fefe234b7f5f5178979b504
+    resource: repo://apps/decodex-client/src/settings/models.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-802da11858733f8575cc8ecf
@@ -105,6 +107,12 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_service/tests/plan_scope.rs
   - id: openwiki-source-bb5257de7915f0d5811a3668
     resource: repo://packages/decodex-runtime/src/agent_host.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
+  - id: openwiki-source-f9314012799bb1b041f5f117
+    resource: repo://packages/decodex-runtime/src/agent/grok/cli.rs
   - id: openwiki-source-cf50185633c9a86a70525e0c
     resource: repo://packages/decodex-runtime/src/agent/tests/auth_recovery.rs
   - id: openwiki-source-19ebe537abb8a57fe49cf7f7
@@ -115,7 +123,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/conversation.rs
   - id: openwiki-source-16b41f5a82b1013da6e75392
     resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
-generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
+generated: { by: "codex", at: "2027-01-02T09:46:59.246Z" }
 ---
 
 # Account routing and recovery
@@ -131,6 +139,8 @@ A change of plan alone does not require another sign-in. Decodex retains a valid
 For an OAuth child process, Decodex passes the selected account to Codex once through `account/login/start`. The pinned [Codex protocol](https://github.com/openai/codex/blob/2c3aa99b28a441c46d5ccff3deb0e794d7cef93b/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L100-L111) marks `chatgptAuthTokens` as internal. The process adapter keeps that wire format private. A bound child rejects a different provider account at login or refresh. A PAT child cannot enter this OAuth flow. Check both login and refresh with the signed component after an upgrade.
 
 If you decline a **Codex MCP Credentials** prompt, check the [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) before changing accounts. An MCP connection and a Decodex account have separate authorization.
+
+On macOS, **Settings → Accounts** also shows the local Grok Build sign-in. The signed CLI owns sign-in and the Ultra subscription. Use **Refresh Grok usage** for the weekly balance and reset time when available. Grok stays outside ChatGPT account selection. A [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) requires a new weekly usage check before the prompt. If a status check times out, refresh the balance. A timeout does not mean you used all your quota.
 
 The Codex account switch changes the shared Codex sign-in. It holds a switch lock and a target account lock. Before writing the sign-in, the service checks the saved credential and live native processes, and verifies that the source has not changed. The command records the result after an exact readback. Clients receive the new account identity without credential values. The switch leaves Decodex's automatic account order and selection policy in place.
 

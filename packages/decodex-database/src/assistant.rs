@@ -1,5 +1,6 @@
 //! Assistant records reuse the indexed Inbox journal. Native actions have separate receipts.
 pub(crate) mod chats;
+pub(crate) mod grok;
 pub(crate) mod review;
 
 mod speed;
@@ -59,6 +60,7 @@ impl SqliteStore {
 				settings: settings(c, &owner)?,
 				teams: records(c, &owner, "assistant_internal_team")?,
 				conversation_ids, conversation_history, wakes,
+				pending_grok_threads: grok::pending_threads(c, &ids)?,
 				context_pending: pending,
 				memory_status,
 				speed_policy: speed::policy(c, &owner)?,
@@ -626,6 +628,8 @@ pub(crate) fn cancel_wakes_on_archive(
 	owner: &str,
 	thread: &str,
 ) -> Result<(), StoreError> {
+	grok::cancel_on_archive(tx, owner, thread)?;
+
 	agent_schedule::cancel_matching(tx, owner, None, thread)
 }
 
@@ -868,6 +872,19 @@ fn configure(
 		return Err(invalid());
 	}
 
+	if let Some(choice) = &s.grok {
+		if !choice.model.starts_with("grok-") {
+			return Err(invalid());
+		}
+
+		for id in [&choice.model].into_iter().chain(&choice.effort).chain(&choice.speed) {
+			bounded(id, 128)?;
+
+			if id.chars().any(char::is_control) {
+				return Err(invalid());
+			}
+		}
+	}
 	if let Some(r) = &s.ragflow {
 		bounded(&r.url, 2_048)?;
 		bounded(&r.credential_id, 128)?;
@@ -941,7 +958,7 @@ mod tests {
 	use decodex_core::{
 		assistant::{
 			AgentTeam, AssistantSpeedGrant, AssistantSpeedScope, AssistantSpeedTier, AssistantWake,
-			RagflowConnection, TeamMember,
+			GrokSelection, RagflowConnection, TeamMember,
 		},
 		work::{Work, WorkCommand, WorkRequirements, WorkState},
 	};
@@ -2123,6 +2140,45 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn only_the_user_can_change_grok_and_the_codex_context_stays_open() {
+		let (_dir, store, _) = setup().await;
+		let before = store.assistant_state().await.unwrap();
+		let mut settings = before.settings.clone();
+		let selection =
+			GrokSelection { model: "grok-example".into(), effort: Some("low".into()), speed: None };
+		let save = |key: &str, settings, user| {
+			store.apply_assistant_command(
+				"assistant".into(),
+				key.into(),
+				AssistantCommand::Configure { settings },
+				user,
+			)
+		};
+
+		settings.grok = Some(GrokSelection { model: "auto".into(), ..selection.clone() });
+
+		assert!(save("wrong-provider", settings.clone(), true).await.is_err());
+
+		settings.grok = Some(selection);
+
+		assert!(save("from-model", settings.clone(), false).await.is_err());
+		assert_eq!(store.assistant_state().await.unwrap(), before);
+
+		save("from-user", settings.clone(), true).await.unwrap();
+
+		assert_eq!(store.assistant_state().await.unwrap().settings, settings);
+		assert!(!store.assistant_refresh_due("assistant".into(), "old".into(), 0).await.unwrap());
+		assert_eq!(
+			store.get_agent_work_item("assistant".into()).await.unwrap().codex_thread_id.as_deref(),
+			Some("old")
+		);
+
+		save("restore-default", before.settings.clone(), true).await.unwrap();
+
+		assert_eq!(store.assistant_state().await.unwrap(), before);
+	}
+
+	#[tokio::test]
 	async fn changing_only_the_interval_preserves_the_current_context() {
 		let (_dir, store, _) = setup().await;
 		let mut settings = store.assistant_settings("assistant".into()).await.unwrap().unwrap();
@@ -2188,6 +2244,7 @@ mod tests {
 		let connection = |user: &str| AssistantCommand::Configure {
 			settings: AssistantSettings {
 				mandate: "Current instructions".into(),
+				grok: None,
 				renew_after_turns: 0,
 				ragflow: Some(RagflowConnection {
 					url: "https://ragflow.example.com".into(),

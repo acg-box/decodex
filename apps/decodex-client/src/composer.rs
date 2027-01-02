@@ -12,7 +12,10 @@ mod welcome;
 
 pub(crate) use self::{
 	attachments::{can_reference, references},
-	options::{available_efforts, default_speed_hint, effort_label, memory_enabled, speed_label},
+	options::{
+		available_efforts, current_chat_model, default_speed_hint, effort_label, memory_enabled,
+		pick_chat_model, speed_label,
+	},
 	typeahead::after_submit,
 	welcome::{blocked, empty, welcome},
 };
@@ -1264,6 +1267,8 @@ fn editor(client: Client, answer: Option<Reply>) -> View {
 				None if matches!(answer, Some(Reply::Task(_))) => "Your answer".to_owned(),
 				None => "Type your own answer…".to_owned(),
 				Some(hint) if hint.visible() => String::new(),
+				Some(_) if suggestions::awaiting_grok(client) =>
+					"Message while Grok works".to_owned(),
 				Some(_) => "Message".to_owned(),
 			})
 			.placeholder_color(|| Hsla::from(prelude::rgb(settings::muted())))

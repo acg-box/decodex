@@ -37,13 +37,14 @@ use crate::{
 	ConversationModelSettingsResult, ConversationRecoveryAction, ConversationResult,
 	ConversationSearchOptions, ConversationSummary, ConversationTurnOutcome,
 	ConversationTurnOutcomeRequest, ConversationTurnOutcomeResult, ConversationUnavailableReason,
-	ConversationWorkingDirectory, DictationRequest, DictationStatus, DoctorReport,
-	InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource, ItemContextRequest,
-	ItemContextResult, McpLoginRequest, McpLoginStatus, ModelCatalogPurpose, NativeAgentsResult,
-	NativeBoardPage, NativeThreadPage, PrivateReviewDetailsResult, PromptEditStatus,
-	PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload,
-	PromptInputUploadStatus, ProtocolVersion, ResourceOwnersRequest, ResourceOwnersResult,
-	TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope, WorkDetailResult,
+	ConversationWorkingDirectory, DictationRequest, DictationStatus, DoctorReport, GrokCatalog,
+	GrokQuota, InitialModelCatalogRequest, InitialModelCatalogResult, InitialModelSource,
+	ItemContextRequest, ItemContextResult, McpLoginRequest, McpLoginStatus, ModelCatalogPurpose,
+	NativeAgentsResult, NativeBoardPage, NativeThreadPage, PrivateReviewDetailsResult,
+	PromptEditStatus, PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus,
+	PromptInputUpload, PromptInputUploadStatus, ProtocolVersion, ResourceOwnersRequest,
+	ResourceOwnersResult, TaskRecapStatus, UsageEvidenceResult, UsageEvidenceScope,
+	WorkDetailResult,
 	work::{RetainedMethod, WorkMap, WorkMapQuery, WorkPage, WorkQuery},
 };
 
@@ -2332,6 +2333,13 @@ pub enum QueryPayload {
 		/// Revision displayed to the user.
 		expected_revision: EntityRevision,
 	},
+	/// Read model choices without opening a Grok session or querying usage.
+	GetGrokCatalog,
+	/// Check the local subscription without creating a Grok session.
+	ExchangeGrokAccount {
+		/// Allow Grok to open sign-in only on a direct request from Accounts.
+		sign_in: bool,
+	},
 	/// Inspect native model choices before a conversation exists.
 	GetInitialModelCatalog {
 		/// Intended directory and account routing policy.
@@ -3327,6 +3335,10 @@ pub enum QueryResultPayload {
 	ConversationCreationReceipt(ConversationCreationReceiptResult),
 	/// Native pre-conversation model metadata and its observation source.
 	InitialModelCatalog(InitialModelCatalogResult),
+	/// Native models. None means Grok Build needs sign-in.
+	GrokCatalog(Result<Option<GrokCatalog>, String>),
+	/// Subscription usage. None means Grok Build needs sign-in.
+	GrokQuota(Result<Option<GrokQuota>, String>),
 	/// Saved request and current choices for explicit review.
 	ConversationModelReview(ConversationModelReviewResult),
 	/// Source-bound Agent history, without raw provider frames.

@@ -598,6 +598,7 @@ async fn create_renewable_assistant_conversation(
 			AssistantCommand::Configure {
 				settings: AssistantSettings {
 					mandate: "Inspect sources; do not publish.".into(),
+					grok: None,
 					renew_after_turns: 1,
 					ragflow: Some(RagflowConnection {
 						url: "https://ragflow.invalid".into(),

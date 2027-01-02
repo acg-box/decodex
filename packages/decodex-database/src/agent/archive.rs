@@ -35,7 +35,7 @@ impl SqliteStore {
 
 					capacity::cancel_pending_with_note(&tx, &owner, "Automatic retry cancelled because the conversation was archived.")?;
 
-					tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Pending action cancelled because the conversation was archived.',disposed_at_micros=max(created_at_micros,?2) WHERE work_item_id=?1 AND disposition IS NULL AND event_kind IN ('assistant_result','async_question_answer','steer_pending','user_input_pending','permission_pending','server_request_pending','thread_in_use_needs_attention','wake_failed','followup_processing_failed','reconnection_needs_attention','event_processing_failed')", rusqlite::params![owner,now]).map_err(error::sqlite_error)?;
+					tx.execute("UPDATE agent_inbox_events SET disposition='resolved',disposition_note='Pending action cancelled because the conversation was archived.',disposed_at_micros=max(created_at_micros,?2) WHERE work_item_id=?1 AND disposition IS NULL AND event_kind IN ('assistant_result','grok_result','async_question_answer','steer_pending','user_input_pending','permission_pending','server_request_pending','thread_in_use_needs_attention','wake_failed','followup_processing_failed','reconnection_needs_attention','event_processing_failed')", rusqlite::params![owner,now]).map_err(error::sqlite_error)?;
 					// Reuse skipped-question identities so a history replay cannot
 					// turn an archived prompt into a new question after restoration.
 					tx.execute("INSERT OR IGNORE INTO agent_async_skips(work_id,thread_id,question_id,created_at_micros) SELECT work_id,thread_id,question_id,?3 FROM agent_async_questions WHERE work_id=?1 AND thread_id=?2", rusqlite::params![owner,thread,now]).map_err(error::sqlite_error)?;

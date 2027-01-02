@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2027-01-01T11:45:34.955Z" }
+generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
 ---
 
 # Desktop workspace and native glass
@@ -254,7 +254,7 @@ Use **Frame agents** to fit the graph. Switching between Tree, Radial and Groupe
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
-The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count.
+The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count. The sidebar keeps the running indicator while an approved Grok contribution is pending. See [chat activity](conversation-presentation.md#progressive-disclosure).
 
 Show **Agent tasks** above the composer when more than one child task is open or one child needs attention or must wait. A single running child already has a step in the conversation. With two running children, the count gives an overview. Expand it to see the assignments. A pending request in this conversation takes priority and uses the input area.
 
@@ -278,7 +278,7 @@ The [Cargo patch](../../Cargo.toml) applies to the workspace. Keep the registry 
 
 NSH lays out controls and handles interaction. AppKit provides glass and other visual effects. The main window lets AppKit sample the desktop under Liquid Glass. See [window glass and tint](design-language.md#hover-content-and-surfaces) for the difference between Clear and Regular. The title-bar buttons share the window background. Only the individual buttons show interaction feedback and selection. The input bar uses regular Liquid Glass. The window, [overlays](design-language.md#hover-content-and-surfaces) and menu bar have independent style choices. Use [Appearance > Materials](../workflows/models-and-settings.md#find-the-retained-switches) to set the window tint. Classic Glass can vary the opacity of the effect behind the window, input bar or overlay. Keep controls and text at full opacity.
 
-Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. At normal text size, the navigation column is 176 points wide. It can grow with the font scale, up to 36% of the window width. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Agents, Appearance, Shortcuts, Components and Diagnostics. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
+Settings opens above the retained workspace. Its centered panel has a maximum size of 1000 by 720 points. At normal text size, the navigation column is 176 points wide. It can grow with the font scale, up to 36% of the window width. Keep the labels visible at all window sizes. Activating a category moves keyboard focus to its button. The navigation order is General, Accounts, Models, Agents, Appearance, Shortcuts, Components and Diagnostics. See [model settings](../workflows/models-and-settings.md) for Codex defaults and Grok choices. For apps, plugins and MCP servers, open Conversation connections in the selected chat’s settings. The content column is at most 620 points wide. Accounts and Diagnostics keep their titles above the scrolling area. Diagnostics uses the service report for both the results and the copy action. Escape dismisses the active control or dialog. Closing Settings must preserve the selected conversation and draft.
 
 ## Reading and input
 

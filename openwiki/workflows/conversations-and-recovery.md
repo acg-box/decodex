@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T09:53:48.512Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -175,6 +175,8 @@ sources:
     resource: repo://packages/decodex-database/src/agent/tests/async_turn_end.rs
   - id: openwiki-source-1ab492a90a43cf5ea48d5ea8
     resource: repo://packages/decodex-database/src/agent/tests/input_retry.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
   - id: openwiki-source-244559324f893bf10a1de9e1
     resource: repo://packages/decodex-database/src/works.rs
   - id: openwiki-source-a9bbd2a303960f2c3b381540
@@ -285,7 +287,7 @@ sources:
     resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-f25f29106711c7be79bedbff
     resource: repo://packages/decodex-runtime/tests/native_qualification/response_identity.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T09:46:59.246Z" }
 ---
 
 # Conversation input, history and recovery
@@ -328,7 +330,7 @@ If the client cannot save the draft before sending, it reports **Message not sen
 
 While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. Keep the accepted message visible while the connected chat starts or runs. If history stalls when idle or disconnected, release the temporary preview after eight seconds so that recovery actions remain available. It does not send anything again.
 
-If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. When the service has the exact message in its queue and dispatch is idle, the client shows **Queued**. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. The client shows **Queued** while the service holds the exact message for this conversation, including when an earlier turn is still active. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Recover a queued follow-up
 
@@ -581,7 +583,7 @@ The former manual **Ask separately** popover and composer entry are removed. Nat
 
 Press **Tab** in the empty composer or select **Use suggestion** to insert a suggested follow-up into the draft. **Refresh suggestion** requests another. If the answer asks you to choose between two alternatives, the client can highlight a unique question and offer two editable replies instead. Select a reply to put it in the draft. You still choose when to send. A selection does not approve a command. The saved response and its copy text stay unchanged. If the usage footer moves under the pointer after a selection, details stay closed until the pointer moves. A deliberate click or keyboard focus still works.
 
-A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action.
+A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action. While the chat waits for a [Grok result](../architecture/conversation-presentation.md#progressive-disclosure), the composer accepts new messages without suggesting that you ask for the result again.
 
 Match the quoted question once in the visible text of the latest complete answer. Accept a paragraph, heading or list item. Exclude code blocks, block quotes, incomplete previews, empty buttons and duplicate replies. Changing the source discards the local suggestion. A late or ambiguous result must not alter the current draft. Do not replay an uncertain request or fall back to a tool-enabled prediction fork.
 

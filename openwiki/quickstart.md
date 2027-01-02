@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -37,6 +37,8 @@ sources:
     resource: repo://apps/decodex-client/src/settings/connections.rs
   - id: openwiki-source-1331fe651a07e4582a41e69c
     resource: repo://apps/decodex-client/src/settings/general.rs
+  - id: openwiki-source-3fefe234b7f5f5178979b504
+    resource: repo://apps/decodex-client/src/settings/models.rs
   - id: openwiki-source-2048a7c98ac2a88b4366b88b
     resource: repo://apps/decodex-client/src/settings/shortcuts.rs
   - id: openwiki-source-ca3614b6b603cc3c5850241e
@@ -131,6 +133,10 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_service/tests/plan_scope.rs
   - id: openwiki-source-b6c7e1ff59c73b0e854405e3
     resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-f9314012799bb1b041f5f117
+    resource: repo://packages/decodex-runtime/src/agent/grok/cli.rs
   - id: openwiki-source-85392b9524316c004d35e68f
     resource: repo://packages/decodex-runtime/src/agent/tests/work_contract.rs
   - id: openwiki-source-50cd04e75e6f27447f404279
@@ -143,7 +149,7 @@ sources:
     resource: repo://scripts/macos/stage_decodex_app.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2027-01-01T06:41:39.431Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # OpenWiki quickstart
@@ -197,6 +203,7 @@ Each completed reply keeps its copy control. Use **Ask in side chat** on an elig
 | Design how people revisit decisions, check outcomes and improve methods across projects and accounts | [Product direction and feedback across iterations](decisions/product-direction.md) (redesign goals and scenarios) |
 | Keep an answer, link required evidence and compare a forecast with a later outcome | [Review and reuse Work](workflows/work-review-and-reuse.md) |
 | Configure the Assistant, teams, external Memory or context renewal | [Assistant lifecycle](decisions/assistant-lifecycle.md) |
+| Ask Grok to review a plan, search the web or X, or continue a result | [Approve a contribution](decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) and [choose a model](workflows/models-and-settings.md#grok-contributions-on-macos) |
 | Change Project/Agent/Work contracts, recovery, global Guardian or canonical names | [Project, Agent and Work contract](decisions/project-agent-work.md) |
 | Check the required file architecture, independent drafts and the opt-in macOS test | [LayerFS workspaces and native Codex agents](decisions/layerfs-workspaces.md) |
 | Understand service, clients and storage | [Runtime architecture](architecture/runtime-architecture.md) |

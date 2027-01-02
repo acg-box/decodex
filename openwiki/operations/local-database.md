@@ -5,7 +5,7 @@ description: "Current-only SQLite initialization, account routing and durable cr
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T09:15:23.206Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -43,6 +43,8 @@ sources:
     resource: repo://packages/decodex-database/src/agent/deletion.rs
   - id: openwiki-source-f481660441a21bcc4441f1b8
     resource: repo://packages/decodex-database/src/assistant.rs
+  - id: openwiki-source-f37f1f5b1154395028d14a6b
+    resource: repo://packages/decodex-database/src/assistant/grok.rs
   - id: openwiki-source-e72e44330768767bc5464654
     resource: repo://packages/decodex-database/src/development_reset.rs
   - id: openwiki-source-1b68d2cf70725f1bf4dc6289
@@ -77,6 +79,12 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_service/deferred_switch.rs
   - id: openwiki-source-b6c7e1ff59c73b0e854405e3
     resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-2a9efc00b165e6981859454e
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
+  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
+    resource: repo://packages/decodex-runtime/src/application.rs
   - id: openwiki-source-3092d1c21706c0d3f2b94802
     resource: repo://packages/decodex-runtime/src/host_credentials.rs
   - id: openwiki-source-16b41f5a82b1013da6e75392
@@ -87,7 +95,7 @@ sources:
     resource: repo://scripts/vnext/prepare_work_store.py
   - id: openwiki-source-28becc536beea9fc004582e0
     resource: repo://tests/scripts/test_prepare_work_store.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
 ---
 
 # Local database operations
@@ -182,6 +190,10 @@ The built-in Assistant is available by default. Its first use creates an idle Ag
 The managed RAGFlow component keeps its private installation receipt, generated service account and origin-bound API credential under the per-user component store. The receipt records the owned Compose project, endpoint, actual version, image, Memory setup and model configuration. Each model stores its own Base URL, model ID and private API key. The receipt uses only the current configuration format. The service directory uses mode 0700 and private files use mode 0600. RAGFlow owns its separate service database, Infinity data, object storage and queue volumes. No model runtime or model data volume is installed. Update reuses the model settings and service data; Uninstall stops the owned project and clears the Assistant connection while retaining volumes and private identity for reinstall. These operations do not change the Decodex SQLite schema.
 
 Assistant configuration, team membership, independent wakes, context intent/acknowledgment/bootstrap receipts and external import receipts reuse the immutable `agent_inbox_events` journal. They use the `assistant_internal_*` event namespace and stay out of ordinary transcript pages. Public `assistant_message` and delegated `assistant_instruction` retain their separate meanings.
+
+For an [approved Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution), the Inbox first records the query and task against the original message, thread and turn. Before it sends the prompt, the service records the account identifier, model settings, prompt history digest and Grok session ID against that approval. A later turn can finish between these records. Without a session record, recovery reports that the prompt was not sent. The result and cancellation share a receipt key. Only the first can commit. The desktop shows the Assistant's report and omits the raw `grok_result` event. Grok Build keeps its own session history.
+
+The activity indicator and context renewal use the same pending delivery check. The client receives only the current Codex thread IDs for this check. A cancelled or archived request cannot keep the chat active.
 
 A context transition changes the existing Agent binding and appends the existing `agent_thread_revisions` relationship in one immediate transaction. It preserves queued input, Work and independent duties. Exact native creation and import receipts remain authoritative after a missing reply; semantic Memory is not the delivery ledger. Explicit native Agent archive cancels future duties, while retirement of an old Assistant context does not call archive cleanup.
 

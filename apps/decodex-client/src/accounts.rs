@@ -99,7 +99,11 @@ pub(crate) fn panel(client: Client) -> impl IntoElement {
 
 					Some(notice::inline(issue.feedback()).mb(prelude::px(12.)))
 				}))
-				.child(inner),
+				.child(inner)
+				.child(
+					settings::grok_account(client, activity::local_date_time)
+						.map(|row| prelude::view().flex_none().pt(prelude::px(12.)).child(row)),
+				),
 		)
 }
 

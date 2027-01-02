@@ -20,13 +20,22 @@ use decodex_protocol::{
 pub(super) struct Delivery {
 	archived: bool,
 	after: Signal<Option<i64>>,
+	live: Memo<Vec<String>>,
 	ready: Memo<Option<EntityId>>,
 	rows: Resource<Page, ()>,
 }
 impl Delivery {
 	pub fn new(client: Client, archived: bool) -> Self {
 		let after = prelude::signal(None);
-		// Only query after a turn settles. A live input is already in the transcript.
+		// Local history can contain another accepted message before Codex starts its turn.
+		// Use the same snapshot as the conversation. Never poll receipts during a live turn.
+		let live = prelude::computed(move || {
+			if archived || !client.connected.get() || client.pending.get().is_some() {
+				return Vec::new();
+			}
+
+			live_queue(client).unwrap_or_default()
+		});
 		let ready = prelude::computed(move || {
 			if archived
 				|| !client.connected.get()
@@ -86,11 +95,12 @@ impl Delivery {
 			},
 		);
 
-		Self { archived, after, ready, rows }
+		Self { archived, after, live, ready, rows }
 	}
 
 	pub fn showing(self, client: Client) -> bool {
 		(!self.archived && client.has_local_input())
+			|| self.live.with(|messages| !messages.is_empty())
 			|| self.ready.get().is_some()
 				&& (self.after.get().is_some()
 					|| self.rows.error().is_some()
@@ -156,6 +166,9 @@ impl Delivery {
 							.child(timeline::caption(error).selectable(true)),
 					);
 				}
+			}
+			for text in self.live.get() {
+				group = group.child(bubble(text)).child(timeline::caption("Queued"));
 			}
 
 			let Some(work) = self.ready.get() else {
@@ -252,6 +265,46 @@ pub(super) fn refused(client: Client, id: i64, item: Memo<Rc<Item>>) -> View {
 		.child(requests::recovery(client, id))
 }
 
+fn live_queue(client: Client) -> Option<Vec<String>> {
+	let snapshot = client.snapshot.get()?;
+	let id = client.selected.get()?;
+
+	if snapshot.connection_initializing
+		|| snapshot.pending_events.is_empty()
+		|| snapshot.archived_work_ids.contains(&id)
+	{
+		return None;
+	}
+
+	let work = snapshot.work_items.iter().find(|w| w.id == id)?;
+
+	if !matches!(
+		work.dispatch_state,
+		AgentDispatchStateDto::Dispatching | AgentDispatchStateDto::Running
+	) || client.timeline.with(|pages| pages.is_empty())
+		|| client.input_preview().is_some()
+	{
+		return None;
+	}
+
+	let history = client.history.get()?;
+	let AgentHistoryResult::Available { entries, .. } = history.as_ref() else {
+		return None;
+	};
+
+	Some(
+		entries
+			.iter()
+			.filter(|entry| {
+				entry.kind == "user"
+					&& unconfirmed(entry)
+					&& queued(work.dispatch_state, &snapshot.pending_events, &id, entry.id)
+			})
+			.map(|entry| entry.text.clone())
+			.collect(),
+	)
+}
+
 fn unconfirmed(entry: &AgentHistoryEntryDto) -> bool {
 	entry.kind != "unsent_input"
 		&& entry.receipt.as_ref().is_some_and(|r| {
@@ -273,8 +326,17 @@ fn queued(
 	work: &str,
 	id: i64,
 ) -> bool {
-	state == AgentDispatchStateDto::Idle
-		&& events.iter().any(|e| e.work_item_id == work && e.id == id && !e.delivery_claimed)
+	events.iter().any(|e| {
+		e.work_item_id == work
+			&& e.id == id
+			&& !e.delivery_claimed
+			&& match state {
+				AgentDispatchStateDto::Idle => true,
+				AgentDispatchStateDto::Running | AgentDispatchStateDto::Dispatching =>
+					e.event_kind == "user_message",
+				_ => false,
+			}
+	})
 }
 
 fn button(label: &'static str, press: impl Fn() + 'static) -> View {
@@ -303,7 +365,7 @@ mod tests {
 	use crate::timeline::delivery::{self, AgentDispatchStateDto, AgentPendingEventDto};
 
 	#[test]
-	fn queued_requires_the_exact_unclaimed_input_and_an_idle_dispatch() {
+	fn queued_requires_the_exact_unclaimed_input_and_a_known_dispatch() {
 		let mut events = [AgentPendingEventDto {
 			id: 9,
 			work_item_id: "visit".into(),
@@ -318,9 +380,17 @@ mod tests {
 		assert!(!delivery::queued(AgentDispatchStateDto::Idle, &events, "other", 9));
 		assert!(!delivery::queued(AgentDispatchStateDto::Idle, &events, "visit", 8));
 		assert!(!delivery::queued(AgentDispatchStateDto::Unknown, &events, "visit", 9));
+		assert!(delivery::queued(AgentDispatchStateDto::Running, &events, "visit", 9));
+		assert!(delivery::queued(AgentDispatchStateDto::Dispatching, &events, "visit", 9));
 
+		events[0].event_kind = "grok_result".into();
+
+		assert!(!delivery::queued(AgentDispatchStateDto::Running, &events, "visit", 9));
+
+		events[0].event_kind = "user_message".into();
 		events[0].delivery_claimed = true;
 
+		assert!(!delivery::queued(AgentDispatchStateDto::Running, &events, "visit", 9));
 		assert!(!delivery::queued(AgentDispatchStateDto::Idle, &events, "visit", 9));
 	}
 }

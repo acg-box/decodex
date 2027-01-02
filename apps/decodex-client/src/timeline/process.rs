@@ -177,9 +177,7 @@ pub(super) fn activity(client: Client, item: &Item, expanded: Signal<HashSet<Key
 	};
 	let lines = activity.and_then(|a| a.retained_output_lines);
 	let subagent = activity.is_some_and(|a| a.kind == "subAgentActivity");
-	// The duration of a start or finish event is not the duration of the child task.
-	let elapsed =
-		activity.filter(|_| !subagent).and_then(|a| a.duration_ms).map(metrics::activity_elapsed);
+	let elapsed = activity.and_then(step_labels::activity_duration).map(metrics::activity_elapsed);
 	let source = detail_source(item);
 	let expandable = source.is_some() || !details.is_empty();
 	let assignment = if subagent { super::assignment_label(&item.text) } else { "" };

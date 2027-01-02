@@ -145,7 +145,7 @@ impl SqliteStore {
 			c.query_row(
 				"SELECT event_kind FROM agent_inbox_events
 				 WHERE work_item_id=?1 AND delivery_work_item_id=?1 AND delivered_turn_id=?2
-				   AND (event_kind='assistant_result' OR (event_kind='followup_due'
+				   AND (event_kind IN ('assistant_result','grok_result') OR (event_kind='followup_due'
 				   AND json_type(payload,'$.watchThreads')='array'))
 				 ORDER BY event_kind LIMIT 1",
 				rusqlite::params![owner, turn],

@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs
@@ -75,6 +75,10 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent.rs
   - id: openwiki-source-1980c27cade944e9e6241eea
     resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
   - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
     resource: repo://packages/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-63ff4388fc5243c0dc54561c
@@ -83,7 +87,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-af59331de188e4c4b526e374
     resource: repo://packages/decodex-runtime/src/ragflow.rs
-generated: { by: "codex", at: "2026-12-27T14:32:40.869Z" }
+generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
 ---
 
 # Native tools and connection ownership
@@ -95,6 +99,8 @@ The service reads MCP status, installed plugins and Apps independently. It binds
 MCP status uses the server name and its optional native environment ID as the registration identity. **Connections** lists authentication separately and includes the environment when available. The same server name can occur in more than one environment.
 
 Codex owns native tool discovery, filtering, plugin activation and execution. Decodex must not create a second MCP connection or a local tool-policy engine to imitate native behavior. Exact server and plugin names are identities, not display aliases.
+
+The personal Assistant can [ask Grok for a review, web search or X search](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution). Codex uses the existing local MCP endpoint for the request and confirmation. The service connects to Grok Build over ACP. Grok Build uses its own sign-in.
 
 ### External MCP sign-in on macOS
 

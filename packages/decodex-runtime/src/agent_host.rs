@@ -1767,23 +1767,7 @@ impl AgentHost {
 										}
 									},
 									input = receive(&mut active) => {
-										let event = match input {
-											Input::Native(event) => event,
-											Input::Tool(call) => {
-												if let Some((_, agent, _)) = active.as_mut() {
-													agent.finish_managed_tool(call).await;
-												}
-
-												continue;
-											}
-										};
-										let terminal = matches!(&event, ServerEvent::Notification { method, .. } if method == "turn/completed");
-
-										self.handle_native_event(Some(event), &mut active, &mut recovery).await;
-
-										if terminal { self.rotate_blocked_account(&mut active).await; }
-
-										recovery.restore_if_due(&mut active, tokio::time::Instant::now(), self.restore()).await;
+										self.handle_agent_input(input, &mut active, &mut recovery).await;
 									},
 									_ = tick.tick() => {
 										self.dictation.expire().await;
@@ -1871,6 +1855,36 @@ impl AgentHost {
 		if let Some((root, agent, _)) = active.as_mut() {
 			self.record_delivery(root, result).await;
 			self.record_delivery(root, agent.wake_pending().await).await;
+		}
+	}
+
+	async fn handle_agent_input(
+		&self,
+		input: Input,
+		active: &mut Option<(String, AgentCoordinator, mpsc::Receiver<ServerEvent>)>,
+		recovery: &mut RecoverySchedule,
+	) {
+		let Some((root, agent, _)) = active.as_mut() else { return };
+
+		match input {
+			Input::Tool(call) => agent.finish_managed_tool(call).await,
+			Input::Evidence(Ok(false)) => {},
+			Input::Evidence(Err(error)) => self.record_delivery(root, Err(error)).await,
+			Input::Evidence(Ok(true)) => {
+				agent.pause_dispatch(self.runtime.agent_route_block(root).await.is_some());
+				self.record_delivery(root, agent.wake_pending().await).await;
+			},
+			Input::Native(event) => {
+				let terminal = matches!(&event, ServerEvent::Notification { method, .. } if method == "turn/completed");
+
+				self.handle_native_event(Some(event), active, recovery).await;
+
+				if terminal {
+					self.rotate_blocked_account(active).await;
+				}
+
+				recovery.restore_if_due(active, tokio::time::Instant::now(), self.restore()).await;
+			},
 		}
 	}
 
@@ -3359,6 +3373,11 @@ impl AgentHost {
 			let _ = self.runtime.close_agent_connection(root).await;
 
 			return Err("Agent connection recovery receipt could not be saved".into());
+		}
+
+		#[cfg(target_os = "macos")]
+		if let Err(error) = coordinator.recover_grok_searches().await {
+			self.record_delivery(root, Err(error)).await;
 		}
 
 		Ok((root.into(), coordinator, connection.events))

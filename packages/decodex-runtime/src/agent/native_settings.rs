@@ -226,10 +226,11 @@ impl AgentCoordinator {
 			&& result["config"]["features"]["wake_on_agent_messages"] != false
 		{
 			params["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"] = concat!(
-				"At the root, keep the personal Assistant available. Unless the user limits ",
-				"delegation, use spawn_agent for independent time-consuming requests. For ",
-				"multiple independent research tasks, start one helper per task with ",
-				"fork_turns=none before doing any research. End the foreground turn after ",
+				"At the root, keep the personal Assistant available. Call dedicated background ",
+				"tools directly for requests assigned to an external service. Respect the user's ",
+				"delegation limits. For other independent time-consuming requests, use ",
+				"spawn_agent with fork_turns=none, one helper per research task. ",
+				"End the foreground turn after ",
 				"dispatch. Codex will wake you with results. Answer quick questions yourself. ",
 				"Subagents must stay within their assignment and must not delegate further."
 			)

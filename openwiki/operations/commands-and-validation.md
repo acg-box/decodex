@@ -5,7 +5,7 @@ description: "Repository command authority and source, native and desktop accept
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T09:35:20.916Z
 sources:
   - id: openwiki-source-4d1d392666be6dfdd7a91a2e
     resource: repo://.github/workflows/release.yml
@@ -139,10 +139,14 @@ sources:
     resource: repo://packages/decodex-runtime/src/account_launch/process_native_component_tests.rs
   - id: openwiki-source-a0ce3a835c15c1381f204d11
     resource: repo://packages/decodex-runtime/src/account_launch/process.rs
+  - id: openwiki-source-a79e93538806e47a13a8223a
+    resource: repo://packages/decodex-runtime/src/agent/grok/tests.rs
   - id: openwiki-source-2f40077fa28c185c2b3fb95b
     resource: repo://packages/decodex-runtime/src/agent/tests.rs
   - id: openwiki-source-77475126a393d511c232c2ba
     resource: repo://packages/decodex-runtime/src/agent/tests/capacity.rs
+  - id: openwiki-source-2a9efc00b165e6981859454e
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
   - id: openwiki-source-c1618bd4df9bdf0ebcfed054
     resource: repo://packages/decodex-runtime/src/agent/tests/native_permissions.rs
   - id: openwiki-source-85392b9524316c004d35e68f
@@ -227,7 +231,7 @@ sources:
     resource: repo://tests/scripts/test_desktop_benchmark.py
   - id: openwiki-source-1e980c12d6994c7aacbf3388
     resource: repo://tests/scripts/test_install_decodex_app.py
-generated: { by: "codex", at: "2027-01-01T19:18:25.562Z" }
+generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
 ---
 
 # Commands and validation
@@ -272,6 +276,25 @@ The database gate uses an isolated owner-private root. It is not permission to r
 Initialize the built-in Assistant without sending input with `decodex agent assistant-init --agent-id assistant`. Send one typed Assistant command through the service with `decodex agent assistant --agent-id ID --command-file /absolute/path/command.json --idempotency-key KEY`. The command file can contain `{"operation":"refresh_context"}`. Keep credentials out of the command file.
 
 Assistant is built in and available from the sidebar by default. Its first use initializes an idle Agent. It has no Enable control in Components. Continuing instructions, teams and duties stay in chat. See [the lifecycle](../decisions/assistant-lifecycle.md) for supported operations and ownership.
+
+For [Grok contributions](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) on macOS, set `DECODEX_NATIVE_BINARY` to the signed Codex executable. The first check uses a controlled model response and declines the search in both permission modes. It does not submit a Grok prompt.
+
+```sh
+cargo +stable test --locked -p decodex-runtime --lib native_grok_requires_explicit_consent -- --ignored
+```
+
+The following checks use Grok Build's current sign-in and can consume Ultra quota or incur charges. Run them only with authorization. The catalog check reads the model options. The delivery check uses a controlled Codex model response and real Grok search. Recovery opens a new process and checks the saved citations. Check a public schedule, change one time in the same session and verify an independent web search. The last check requests native cancellation.
+
+In the desktop app, approve a public schedule review. Immediately send a separate translation request in the same chat. Check that both answers arrive, even if the translation finishes before Grok starts its session. Then change one time with Grok and verify the unchanged constraints.
+
+```sh
+cargo +stable test --locked -p decodex-runtime --lib native_grok_live_inbox -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_catalog -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_search_and_recover -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_independent_review_and_followup -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_research -- --ignored
+cargo +stable test --locked -p decodex-runtime --lib live_ultra_cancel -- --ignored
+```
 
 With Docker running, choose Install for RAGFlow in Settings > Components. The component prepares the configured service image, compatible Infinity and its private account, then reads the actual installed version. Expand installed RAGFlow and choose Edit in the saved model summary, or Set up models when setup is incomplete. The editor has one shared OpenAI-compatible Base URL, an optional API key and the exact extraction and embedding model IDs. Save verifies both models and initializes dedicated Memory automatically. It derives the scopes and internal service credential without a Connect step or service-account form. No model runtime or model weights are installed. New managed Memory connections enable Automatic learning. Update and Reset Memory preserve an existing saved choice. Uninstall stops the owned project, clears its Assistant connection and retains data for reinstall. RAGFlow owns migrations in its service database; the Decodex SQLite schema does not change.
 

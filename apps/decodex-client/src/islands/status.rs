@@ -820,8 +820,8 @@ mod tests {
 		}
 	}
 
-	struct PendingFixture;
-	impl Component for PendingFixture {
+	struct PendingFixture<const ELICIT: bool>;
+	impl<const ELICIT: bool> Component for PendingFixture<ELICIT> {
 		type Event = NoEvent;
 		type Props = ();
 
@@ -831,15 +831,20 @@ mod tests {
 			client.connected.set(true);
 
 			let mut s = tests::snapshot(&["A", "B"]);
+			let kind = if ELICIT { "server_request_pending" } else { "permission_pending" };
 
-			s.pending_events.push(event("A", 1, "permission_pending"));
+			s.pending_events.push(event("A", 1, kind));
 			s.pending_questions.insert(
 				"B".into(),
 				AgentQuestionTargetDto { id: "prior".into(), arrived_live: false },
 			);
 			client.snapshot.set(Some(s.into()));
 
-			status::panel(client, prelude::signal(true))
+			let open = prelude::signal(true);
+
+			view().child(status::panel(client, open)).child(prelude::text(move || {
+				if open.get() { None } else { client.selected.get() }.unwrap_or_default()
+			}))
 		}
 	}
 
@@ -1369,7 +1374,7 @@ mod tests {
 		let mut core =
 			Core::new(ApproxTextEngine, prelude::size(prelude::px(500.), prelude::px(420.)));
 
-		core.mount_root(&Root::new::<PendingFixture>(|| ()));
+		core.mount_root(&Root::new::<PendingFixture<false>>(|| ()));
 
 		let open = core.commit().unwrap();
 		let clear = open
@@ -1395,6 +1400,38 @@ mod tests {
 		let cleared = core.commit().unwrap();
 
 		pending(&cleared.items, "Includes 2 items without reminders.");
+	}
+
+	#[test]
+	fn reviewing_a_native_request_closes_notifications_and_opens_its_chat() {
+		let mut core =
+			Core::new(ApproxTextEngine, prelude::size(prelude::px(500.), prelude::px(420.)));
+
+		core.mount_root(&Root::new::<PendingFixture<true>>(|| ()));
+
+		let open = core.commit().unwrap();
+		let review = open
+			.items
+			.iter()
+			.find_map(|item| match item {
+				MountItem::ViewProps { id, props }
+					if props
+						.accessibility
+						.label
+						.as_deref()
+						.is_some_and(|l| l.ends_with("(Review request)")) =>
+					Some(*id),
+				_ => None,
+			})
+			.expect("request in the native panel");
+
+		assert!(core.component_event(review, EventKind::Press, &EventPayload::None));
+
+		let closed = core.commit().unwrap();
+
+		assert!(closed.items.iter().any(|item| matches!(item,
+			MountItem::Text { text, .. } if text.text == "A"
+		)));
 	}
 
 	#[test]

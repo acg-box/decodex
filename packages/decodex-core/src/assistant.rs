@@ -2,7 +2,7 @@
 /// Assistant duties retain their existing serialized contract.
 pub use crate::agent_schedule::AgentWake as AssistantWake;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,21 @@ pub struct AssistantSettings {
 	pub renew_after_turns: u32,
 	/// Optional existing RAGFlow instance. No installation is implied.
 	pub ragflow: Option<RagflowConnection>,
+	/// Overrides for new, approved Grok contributions. Omit to follow Grok Build.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub grok: Option<GrokSelection>,
+}
+
+/// Model and optional native settings for one Grok model.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrokSelection {
+	/// First-party model ID from the installed provider.
+	pub model: String,
+	/// Native reasoning effort ID, or the provider default.
+	pub effort: Option<String>,
+	/// Native speed ID, or the provider default.
+	pub speed: Option<String>,
 }
 
 /// Explicit scopes and a private component credential reference.
@@ -96,6 +111,9 @@ pub struct AssistantState {
 	/// Context replacements within a conversation never join different chats.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
 	pub conversation_history: BTreeMap<String, Vec<String>>,
+	/// Threads with an approved Grok contribution awaiting delivery. No prompt or provider ID.
+	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+	pub pending_grok_threads: BTreeSet<String>,
 	/// Current user-selected settings.
 	pub settings: AssistantSettings,
 	/// Current lightweight teams.
@@ -121,6 +139,11 @@ impl AssistantState {
 	/// Whether a conversation belongs to the personal Assistant.
 	pub fn is_conversation(&self, work: &str) -> bool {
 		self.agent_id.as_deref() == Some(work) || self.conversation_ids.iter().any(|id| id == work)
+	}
+
+	/// Activity belongs to the bound chat, independently of its current Codex turn.
+	pub fn awaiting_grok(&self, thread: Option<&str>) -> bool {
+		thread.is_some_and(|id| self.pending_grok_threads.contains(id))
 	}
 
 	/// Prior native contexts of this conversation, newest first.

@@ -11,8 +11,20 @@ pub(crate) fn stored_activity(mut value: Value) -> Option<AgentActivityDto> {
 	serde_json::from_value(value).ok()
 }
 
+// The original approved call and the Assistant's answer already explain this delivery.
+pub(super) fn grok_delivery(item: &Value) -> bool {
+	item["type"] == "functionCallOutput"
+		&& item["namespace"] == "decodex"
+		&& item["name"] == "grok_result"
+}
+
 pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDto> {
 	let item = &params["item"];
+
+	if grok_delivery(item) {
+		return None;
+	}
+
 	let kind = item["type"].as_str()?;
 	let declined = item["status"] == "declined";
 	let sign_in = kind == "mcpToolCall" && completed && authentication_required(item);
@@ -22,27 +34,7 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 		"commandExecution" if declined => "Command declined".into(),
 		"commandExecution" => command_label(action.as_ref(), completed),
 		"mcpToolCall" if sign_in => "Sign-in required".into(),
-		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "agent_read_work" =>
-			chat_history_label(item, status),
-		"mcpToolCall"
-			if item["server"] == "decodex"
-				&& item["tool"] == "work_manage"
-				&& item["arguments"]["command"]["operation"] == "write_drafts" =>
-		{
-			let titles = managed_tools::writer_titles(&item["arguments"]);
-
-			if titles.is_empty() {
-				"Independent drafts".into()
-			} else if !completed {
-				format!("Preparing {}", titles.join(", "))
-			} else {
-				format!("Drafts from {}", titles.join(", "))
-			}
-		},
-		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_manage" =>
-			work_label(item, status),
-		"mcpToolCall" if item["server"] == "decodex" && item["tool"] == "work_read" =>
-			"Task details".into(),
+		"mcpToolCall" if item["server"] == "decodex" => decodex_label(item, status, completed),
 		_ => activity_label(item, kind, action.as_ref(), completed)?.to_owned(),
 	};
 	let detail = match kind {
@@ -130,6 +122,33 @@ pub(super) fn project(params: &Value, completed: bool) -> Option<AgentActivityDt
 			.then(|| decodex_core::activity_elapsed_ms(kind, status, reported, start, end))
 			.flatten(),
 	})
+}
+
+fn decodex_label(item: &Value, status: &str, completed: bool) -> String {
+	match item["tool"].as_str() {
+		Some("ask_grok") => match item["arguments"]["kind"].as_str() {
+			Some("analysis") => "Grok review",
+			Some("research") => "Grok web search",
+			Some("x_search") => "Grok X search",
+			_ => "Grok",
+		}
+		.into(),
+		Some("agent_read_work") => chat_history_label(item, status),
+		Some("work_manage") if item["arguments"]["command"]["operation"] == "write_drafts" => {
+			let titles = managed_tools::writer_titles(&item["arguments"]);
+
+			if titles.is_empty() {
+				"Independent drafts".into()
+			} else if !completed {
+				format!("Preparing {}", titles.join(", "))
+			} else {
+				format!("Drafts from {}", titles.join(", "))
+			}
+		},
+		Some("work_manage") => work_label(item, status),
+		Some("work_read") => "Task details".into(),
+		_ => "Using tool".into(),
+	}
 }
 
 fn work_label(item: &Value, status: &str) -> String {
