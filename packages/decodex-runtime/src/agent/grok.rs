@@ -93,11 +93,30 @@ impl Request {
 			GrokKind::Research => "Web research",
 			GrokKind::XSearch => "X search",
 		};
-		let model = self
-			.selection()
-			.and_then(|s| s.model.strip_prefix("grok-"))
-			.map(|name| format!("Grok {name} · Ultra plan"))
-			.unwrap_or_else(|| "Grok Ultra".to_owned());
+		// Show only choices known before consent. The CLI resolves inherited
+		// defaults later, without opening a provider session for a refusal.
+		let mut model = "Grok Ultra".to_owned();
+
+		if let Some(choice) = self.selection() {
+			if let Some(version) = choice.model.strip_prefix("grok-") {
+				model = format!("Grok {version} · Ultra");
+			}
+			if let Some(mut level) = choice.effort.clone() {
+				if let Some(first) = level.get_mut(..1) {
+					first.make_ascii_uppercase();
+				}
+
+				model.push_str(" · ");
+				model.push_str(&level);
+			}
+
+			match choice.speed.as_deref() {
+				Some("true") => model.push_str(" · Fast"),
+				Some("false") => model.push_str(" · Standard"),
+				_ => {},
+			}
+		}
+
 		let follow = self
 			.previous
 			.as_ref()

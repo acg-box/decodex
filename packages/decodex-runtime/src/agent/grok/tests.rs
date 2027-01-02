@@ -21,6 +21,23 @@ fn request(kind: GrokKind, query: &str) -> grok::Request {
 }
 
 #[test]
+fn consent_shows_only_the_reviewed_overrides() {
+	let mut task = request(GrokKind::Analysis, "Review a museum schedule.");
+
+	assert!(task.notice().contains("Grok Ultra"));
+	assert!(!task.notice().contains("Fast"));
+
+	task.choice = Some(GrokSelection {
+		model: "grok-example".into(),
+		effort: Some("low".into()),
+		speed: Some("true".into()),
+	});
+
+	assert!(task.notice().contains("Grok example · Ultra · Low · Fast"));
+	assert!(!task.notice().contains("Review a museum schedule."));
+}
+
+#[test]
 fn only_public_tasks_and_prior_receipts_can_be_proposed() {
 	let parsed = grok::parse(
 		&serde_json::json!({"kind":"analysis","query":"  现在开放吗？\n几点？ ","continueFrom":1}),

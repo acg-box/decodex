@@ -23,7 +23,7 @@ use tokio_util::{
 
 use crate::agent::grok::{
 	Request,
-	cli::Cli,
+	cli::{Cli, LOGIN},
 	evidence::{self, Evidence},
 	models,
 };
@@ -34,7 +34,6 @@ pub(super) const OFFLINE: &str = "Grok Build did not complete the ACP request.";
 pub(super) const CANCELLED: &str = "Grok stopped.";
 
 const UNSUPPORTED: &str = "This Grok Build version does not support the required session options.";
-const LOGIN: &str = "Sign in to Grok Build with grok login.";
 const TIMED_OUT: &str = "Grok did not finish in time. Do not resend the request.";
 
 pub(super) async fn catalog(cli: &Cli) -> Result<GrokCatalog, &'static str> {

@@ -2,7 +2,7 @@
 /// Assistant duties retain their existing serialized contract.
 pub use crate::agent_schedule::AgentWake as AssistantWake;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +111,9 @@ pub struct AssistantState {
 	/// Context replacements within a conversation never join different chats.
 	#[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
 	pub conversation_history: BTreeMap<String, Vec<String>>,
+	/// Threads with an approved Grok contribution awaiting delivery. No prompt or provider ID.
+	#[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+	pub pending_grok_threads: BTreeSet<String>,
 	/// Current user-selected settings.
 	pub settings: AssistantSettings,
 	/// Current lightweight teams.
@@ -136,6 +139,11 @@ impl AssistantState {
 	/// Whether a conversation belongs to the personal Assistant.
 	pub fn is_conversation(&self, work: &str) -> bool {
 		self.agent_id.as_deref() == Some(work) || self.conversation_ids.iter().any(|id| id == work)
+	}
+
+	/// Activity belongs to the bound chat, independently of its current Codex turn.
+	pub fn awaiting_grok(&self, thread: Option<&str>) -> bool {
+		thread.is_some_and(|id| self.pending_grok_threads.contains(id))
 	}
 
 	/// Prior native contexts of this conversation, newest first.

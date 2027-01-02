@@ -60,6 +60,7 @@ impl SqliteStore {
 				settings: settings(c, &owner)?,
 				teams: records(c, &owner, "assistant_internal_team")?,
 				conversation_ids, conversation_history, wakes,
+				pending_grok_threads: grok::pending_threads(c, &ids)?,
 				context_pending: pending,
 				memory_status,
 				speed_policy: speed::policy(c, &owner)?,

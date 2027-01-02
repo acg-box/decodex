@@ -382,6 +382,7 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 	);
 	assert!(sent.try_recv().is_err(), "A pending search must defer native context renewal");
 	assert!(store.grok_delivery_pending(owner.id.clone(), thread.clone()).await.unwrap());
+	assert!(store.assistant_state().await.unwrap().awaiting_grok(Some(&thread)));
 	assert!(!store.grok_delivery_pending(owner.id.clone(), "other".into()).await.unwrap());
 
 	let evidence =
@@ -396,6 +397,7 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 	);
 	assert!(store.pending_grok_searches().await.unwrap().is_empty());
 	assert!(store.grok_delivery_pending(owner.id.clone(), thread.clone()).await.unwrap());
+	assert!(store.assistant_state().await.unwrap().awaiting_grok(Some(&thread)));
 
 	let result_id = verify_delivery(&store, &evidence).await;
 
@@ -437,6 +439,7 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 	assert!(store.get_agent_inbox_event(result_id).await.unwrap().disposition.is_some());
 	assert!(store.assistant_refresh_due(owner.id.clone(), thread.clone(), 0).await.unwrap());
 	assert!(!store.grok_delivery_pending(owner.id.clone(), thread).await.unwrap());
+	assert!(store.assistant_state().await.unwrap().pending_grok_threads.is_empty());
 	assert!(store.get_agent_work_item("personal".into()).await.unwrap().active_turn_id.is_none());
 }
 
@@ -499,6 +502,7 @@ async fn grok_cancel_and_archive_prevent_recovery_and_late_wakes() {
 	);
 	assert!(store.pending_grok_searches().await.unwrap().is_empty());
 	assert!(!store.grok_delivery_pending(owner.id, thread).await.unwrap());
+	assert!(store.assistant_state().await.unwrap().pending_grok_threads.is_empty());
 	assert!(store.list_agent_wake_events("personal".into(), 50).await.unwrap().is_empty());
 
 	let events = store.read_agent_work_events("personal".into(), 50).await.unwrap();

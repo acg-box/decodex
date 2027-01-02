@@ -39,6 +39,7 @@ impl Chat {
 
 	pub fn saved(s: &AgentSnapshotDto, w: &AgentWorkItemDto, agent: Option<&str>) -> Self {
 		let thread = w.codex_thread_id.as_ref();
+		let awaiting_grok = s.assistant.awaiting_grok(w.codex_thread_id.as_deref());
 		let title = chat_title(s, w);
 		let assignment = thread.and_then(|id| s.assignment_previews.get(id)).and_then(|preview| {
 			if let Some(name) =
@@ -71,13 +72,16 @@ impl Chat {
 					AgentDispatchStateDto::Unknown => "Needs attention",
 					AgentDispatchStateDto::Idle => match w.status {
 						AgentWorkStatusDto::UserDecision => "Needs you",
+						_ if awaiting_grok => "Running",
 						AgentWorkStatusDto::Wait => "Waiting",
 						AgentWorkStatusDto::Resolved => "Resolved",
 						AgentWorkStatusDto::FollowUp => "Follow-up",
 						AgentWorkStatusDto::Open => "Open",
 					},
 				}),
-			idle: w.active_turn_id.is_none() && w.dispatch_state == AgentDispatchStateDto::Idle,
+			idle: !awaiting_grok
+				&& w.active_turn_id.is_none()
+				&& w.dispatch_state == AgentDispatchStateDto::Idle,
 			external: false,
 		}
 	}

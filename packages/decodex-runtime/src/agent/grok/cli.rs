@@ -16,11 +16,12 @@ use crate::agent::grok::evidence;
 use decodex_database::{GrokBinding, GrokKind};
 use decodex_protocol::GrokQuota;
 
+pub(super) const LOGIN: &str = "Sign in to Grok Build in Settings → Accounts.";
+
 const FOLDER_PREFIX: &str = "decodex-grok-";
 const FOLDER_ERROR: &str = "Grok could not open an empty, private folder for this request.";
-const LOGIN: &str = "Sign in with grok login and try again.";
-const INSTALL: &str = "Install the signed Grok Build CLI and sign in with grok login.";
-const QUOTA: &str = "Grok could not confirm available Ultra usage. Check grok usage.";
+const INSTALL: &str = "Install the signed Grok Build CLI, then sign in under Settings → Accounts.";
+const QUOTA: &str = "Check available Grok Ultra usage in Settings → Accounts.";
 
 pub(super) struct Cli {
 	binary: PathBuf,

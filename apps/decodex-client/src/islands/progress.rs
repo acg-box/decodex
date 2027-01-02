@@ -93,6 +93,9 @@ pub(crate) fn task_state(
 	if item.status == AgentWorkStatusDto::UserDecision {
 		return Some((Group::Attention, "Needs you"));
 	}
+	if snapshot.assistant.awaiting_grok(item.codex_thread_id.as_deref()) {
+		return Some((Group::Active, "Waiting for Grok"));
+	}
 	if item.status == AgentWorkStatusDto::Resolved || item.kind != AgentWorkKindDto::Task {
 		return None;
 	}

@@ -141,6 +141,9 @@ impl AgentCoordinator {
 				let mut state = self.store.assistant_state().await?;
 
 				state.conversation_ids.clear();
+				state
+					.pending_grok_threads
+					.retain(|thread| owner.codex_thread_id.as_ref() == Some(thread));
 				state.conversation_history.retain(|id, _| id == &owner.id);
 
 				Ok(

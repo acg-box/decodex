@@ -1,5 +1,7 @@
 //! Bind an approved Grok request to one Assistant message before the first ACP prompt.
 //! The provider session belongs to the receipt. It is never a caller-selected input.
+use std::collections::BTreeSet;
+
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -140,15 +142,7 @@ impl SqliteStore {
 		thread: String,
 	) -> Result<bool, StoreError> {
 		self.run(move |c| {
-			let sql = format!(
-				"SELECT EXISTS(SELECT 1 FROM agent_inbox_events e
-				 WHERE e.work_item_id=?1 AND (({PENDING}) OR
-				 (e.event_kind='grok_result' AND e.disposition IS NULL AND e.delivered_turn_id IS NULL))
-				 AND json_extract(e.payload,'$.threadId')=?2)"
-			);
-
-			c.query_row(&sql, [owner, thread], |row| row.get(0))
-				.map_err(|e| error::sqlite_error(e).into())
+			Ok(pending_threads(c, &serde_json::json!([owner]).to_string())?.contains(&thread))
 		})
 		.await
 	}
@@ -229,6 +223,27 @@ impl SqliteStore {
 		})
 		.await
 	}
+}
+
+/// Keep a chat active from the signed-off request until the result enters a Codex turn.
+/// The snapshot and context renewal must agree even while the Inbox queues the result.
+pub(super) fn pending_threads(
+	c: &Connection,
+	owners: &str,
+) -> Result<BTreeSet<String>, StoreError> {
+	let sql = format!("SELECT w.codex_thread_id FROM agent_work_items w
+		WHERE w.id IN (SELECT value FROM json_each(?1)) AND w.codex_thread_id IS NOT NULL
+		AND EXISTS (SELECT 1 FROM agent_inbox_events e
+			WHERE e.work_item_id=w.id AND e.event_kind IN ('assistant_internal_grok_search','grok_result')
+			AND (({PENDING}) OR (e.event_kind='grok_result' AND e.disposition IS NULL AND e.delivered_turn_id IS NULL))
+			AND json_extract(e.payload,'$.threadId')=w.codex_thread_id)");
+
+	c.prepare_cached(&sql)
+		.map_err(error::sqlite_error)?
+		.query_map([owners], |row| row.get(0))
+		.map_err(error::sqlite_error)?
+		.collect::<Result<_, _>>()
+		.map_err(|e| error::sqlite_error(e).into())
 }
 
 pub(super) fn cancel_on_archive(
