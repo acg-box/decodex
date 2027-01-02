@@ -19,7 +19,7 @@ use serde_json::Value;
 use tokio::{
 	net::TcpListener,
 	sync::{OnceCell, mpsc, oneshot, watch},
-	task::JoinHandle,
+	task::{JoinHandle, JoinSet},
 	time,
 };
 
@@ -40,6 +40,7 @@ const DRAFT_WAIT: Duration = Duration::from_secs(240);
 pub(crate) enum Input {
 	Native(ServerEvent),
 	Tool(Call),
+	Evidence(Result<bool, AgentError>),
 }
 
 // Long read-only searches return to their caller without blocking turn interrupts
@@ -48,6 +49,8 @@ enum ToolOutput {
 	Complete(Value),
 	Search(Box<WorkSearch>),
 	Drafts(Box<DraftBatch>),
+	#[cfg(target_os = "macos")]
+	Grok(super::grok::Approval),
 }
 
 pub(crate) struct Call {
@@ -61,6 +64,9 @@ pub(super) struct ManagedTools {
 	catalog: Catalog,
 	observed: watch::Sender<HashMap<CallKey, NativeCall>>,
 	rx: mpsc::Receiver<Call>,
+	pub(super) background: JoinSet<Result<bool, AgentError>>,
+	#[cfg(target_os = "macos")]
+	searches: HashMap<CallKey, std::sync::Weak<tokio_util::sync::CancellationToken>>,
 }
 impl ManagedTools {
 	pub(super) async fn configure(
@@ -109,7 +115,23 @@ impl ManagedTools {
 		Ok(())
 	}
 
-	pub(super) fn observe(&self, method: &str, params: &Value) {
+	#[cfg(target_os = "macos")]
+	pub(super) fn grok_cancel(
+		&mut self,
+		thread: &str,
+		turn: &str,
+	) -> std::sync::Arc<tokio_util::sync::CancellationToken> {
+		self.searches.retain(|_, stop| stop.strong_count() != 0);
+
+		let slot = self.searches.entry((thread.into(), turn.into())).or_default();
+		let stop = slot.upgrade().unwrap_or_default();
+
+		*slot = std::sync::Arc::downgrade(&stop);
+
+		stop
+	}
+
+	pub(super) fn observe(&mut self, method: &str, params: &Value) {
 		if matches!(
 			method,
 			"turn/completed"
@@ -120,6 +142,20 @@ impl ManagedTools {
 		) {
 			let Some(thread) = params["threadId"].as_str() else { return };
 			let turn = params["turn"]["id"].as_str();
+
+			#[cfg(target_os = "macos")]
+			if matches!(method, "thread/archived" | "thread/deleted" | "thread/reverted")
+				|| (method == "turn/completed" && params["turn"]["status"] == "interrupted")
+			{
+				for ((owner, origin), stop) in &self.searches {
+					if owner == thread
+						&& (method != "turn/completed" || Some(origin.as_str()) == turn)
+						&& let Some(token) = stop.upgrade()
+					{
+						token.cancel();
+					}
+				}
+			}
 
 			self.observed.send_if_modified(|calls| {
 				let before = calls.len();
@@ -179,6 +215,9 @@ impl Default for ManagedTools {
 
 		Self {
 			endpoint: OnceCell::new(),
+			background: Default::default(),
+			#[cfg(target_os = "macos")]
+			searches: Default::default(),
 			catalog: Catalog { tx, observed: rx_observed },
 			observed,
 			rx,
@@ -319,6 +358,19 @@ impl ServerHandler for Catalog {
 		let result = match result {
 			Ok(ToolOutput::Search(search)) => self.search(&key, *search, &ctx).await,
 			Ok(ToolOutput::Complete(value)) => Ok(value),
+			#[cfg(target_os = "macos")]
+			Ok(ToolOutput::Grok(approval)) => {
+				let mut observed = self.observed.clone();
+
+				tokio::select! {
+					biased;
+
+					_ = ctx.ct.cancelled() => Err("Tool call cancelled".into()),
+					_ = observed.wait_for(|calls| !calls.get(&key).is_some_and(|call| call.claimed)) => Err("Native call ended".into()),
+					result = time::timeout_at(deadline, approval.confirm(&ctx)) =>
+						result.unwrap_or_else(|_|Err("Grok confirmation expired.".into())),
+				}
+			},
 			Ok(ToolOutput::Drafts(batch)) => {
 				let mut observed = self.observed.clone();
 
@@ -355,6 +407,8 @@ impl AgentCoordinator {
 		tokio::select! {
 			event = events.recv() => Input::Native(event.unwrap_or(ServerEvent::Closed(super::ClientError::Closed))),
 			Some(call) = self.managed_tools.rx.recv() => Input::Tool(call),
+			Some(result)=self.managed_tools.background.join_next() =>
+				Input::Evidence(result.unwrap_or_else(|_|Err(AgentError::Invalid("An Assistant search stopped.".into())))),
 		}
 	}
 
@@ -367,6 +421,10 @@ impl AgentCoordinator {
 			match self.next_input(events).await {
 				Input::Native(event) => return event,
 				Input::Tool(call) => self.finish_managed_tool(call).await,
+				Input::Evidence(result) =>
+					if result.unwrap() {
+						self.wake_pending().await.unwrap();
+					},
 			}
 		}
 	}
@@ -427,6 +485,10 @@ impl AgentCoordinator {
 
 		if let Some(kind) = self.store.chat_wake_kind(item.id.clone(), call.turn.clone()).await? {
 			let permitted = match kind.as_str() {
+				"grok_result" =>
+					return Err(AgentError::Rejected(
+						"Only report the Grok search result in this chat.".into(),
+					)),
 				"assistant_result" =>
 					call.tool == "work_manage"
 						&& call.arguments["command"]["operation"] == "review_reply",
@@ -454,6 +516,10 @@ impl AgentCoordinator {
 			}
 		}
 
+		#[cfg(target_os = "macos")]
+		if call.tool == "grok_x_search" {
+			return Ok(ToolOutput::Grok(self.grok_search(&item, &call.arguments).await?));
+		}
 		if call.tool == "agent_read_work" && task_history::is_work_search(&call.arguments) {
 			return Ok(ToolOutput::Search(Box::new(WorkSearch::new(self, &item, &call.arguments))));
 		}

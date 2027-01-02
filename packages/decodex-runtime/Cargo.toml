@@ -27,21 +27,23 @@ futures-util          = { workspace = true }
 libc                  = { workspace = true }
 pulldown-cmark        = { workspace = true }
 reqwest               = { workspace = true, features = ["cookies"] }
-rmcp                  = { workspace = true }
+rmcp                  = { workspace = true, features = ["elicitation"] }
 rusqlite              = { workspace = true }
 serde                 = { workspace = true }
 serde_json            = { workspace = true }
 sha2                  = { workspace = true }
 tempfile              = { workspace = true }
 time                  = { workspace = true, features = ["local-offset"] }
-tokio                 = { workspace = true, features = ["fs"] }
+tokio                 = { workspace = true, features = ["fs", "process"] }
 tokio-tungstenite     = { workspace = true }
 zeroize               = { workspace = true, features = ["derive", "serde"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-core-foundation    = { workspace = true }
-decodex-components = { workspace = true }
-security-framework = { workspace = true }
+agent-client-protocol = { workspace = true }
+core-foundation       = { workspace = true }
+decodex-components    = { workspace = true }
+security-framework    = { workspace = true }
+tokio-util            = { workspace = true, features = ["compat"] }
 
 [dev-dependencies]
 decodex-database = { workspace = true, features = ["test-support"] }

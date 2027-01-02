@@ -23,6 +23,7 @@ use_self         = "warn"
 wildcard_imports = "warn"
 
 [workspace.dependencies]
+agent-client-protocol = { version = "~5.10", default-features = false }
 axum                  = { version = "~0.8", default-features = false, features = ["http1", "tokio"] }
 crossbeam-channel     = { version = "~0.5" }
 decodex-account-login = { version = "~0.2", path = "packages/decodex-account-login" }
@@ -70,6 +71,7 @@ tempfile               = { version = "~3.27" }
 time                   = { version = "~0.3", features = ["formatting"] }
 tokio                  = { version = "~1.55", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite      = { version = "~0.30" }
+tokio-util             = { version = "~0.7", default-features = false }
 toml                   = { version = "~1.2" }
 toml_edit              = { version = "~0.25" }
 url                    = { version = "~2.5" }

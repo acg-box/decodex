@@ -126,9 +126,34 @@ pub(super) fn account_link(params: &Value) -> Option<&Value> {
 		.then_some(value)
 }
 
+// A required boolean prevents automatic approval in full access mode. Keep
+// that wire value explicit without asking the person to select and submit it twice.
+pub(super) fn grok_notice<'a>(params: &Value, fields: &'a [McpFormField]) -> Option<&'a str> {
+	let [field] = fields else { return None };
+
+	if params["serverName"] != "decodex"
+		|| params["message"].as_str()?.trim().is_empty()
+		|| field.id != "sendToGrok"
+		|| field.kind != "boolean"
+		|| !field.required
+	{
+		return None;
+	}
+
+	field.description.as_deref().filter(|text| !text.trim().is_empty())
+}
+
 pub(super) fn elicitation(request: Request) -> (View, View) {
 	let params = &*request.params;
 	let meta = &params["_meta"];
+	let fields = decodex_protocol::mcp_request_fields(params);
+
+	if let Ok(fields) = &fields
+		&& let Some(notice) = grok_notice(params, fields)
+	{
+		return grok_confirmation(&request, notice);
+	}
+
 	let mut form = elicitation_details(params);
 	let cancel = request.choice(
 		"Cancel request",
@@ -145,7 +170,7 @@ pub(super) fn elicitation(request: Request) -> (View, View) {
 	} else if params["mode"] == "url" {
 		form = form.child(verification(&request));
 	} else {
-		match decodex_protocol::mcp_request_fields(params) {
+		match fields {
 			Ok(fields) if fields.is_empty() => {
 				actions = actions.child(request.choice(
 					"Allow once",
@@ -254,6 +279,22 @@ pub(super) fn toggle(answer: &mut Option<Value>, value: &Value, multiple: bool) 
 	} else {
 		*answer = (answer.as_ref() != Some(value)).then(|| value.clone());
 	}
+}
+
+fn grok_confirmation(request: &Request, notice: &str) -> (View, View) {
+	let cancel = request
+		.choice("Cancel", serde_json::json!({"action":"decline","content":null,"_meta":null}));
+	let send = request.respond("Send to Grok", true, || {
+		Ok(serde_json::json!({"action":"accept","content":{"sendToGrok":true},"_meta":null}))
+	});
+
+	(
+		prelude::view()
+			.gap(prelude::px(5.))
+			.child(requests::note(notice))
+			.child(approvals::detail("", &request.params["message"])),
+		requests::row().child(cancel).child(send),
+	)
 }
 
 fn elicitation_details(params: &Value) -> View {

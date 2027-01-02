@@ -2,6 +2,7 @@
 pub(crate) mod chats;
 pub(crate) mod review;
 
+mod grok;
 mod speed;
 
 use std::collections::{BTreeMap, HashSet};
@@ -626,6 +627,8 @@ pub(crate) fn cancel_wakes_on_archive(
 	owner: &str,
 	thread: &str,
 ) -> Result<(), StoreError> {
+	grok::cancel_on_archive(tx, owner, thread)?;
+
 	agent_schedule::cancel_matching(tx, owner, None, thread)
 }
 

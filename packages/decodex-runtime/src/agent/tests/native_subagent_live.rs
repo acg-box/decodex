@@ -25,6 +25,40 @@ use crate::{
 };
 use decodex_protocol::NativeAgentsResult;
 
+pub(super) async fn serve_with_response(
+	listener: tokio::net::TcpListener,
+	requests: UnboundedSender<Value>,
+	response_fn: fn(&Value, usize) -> Value,
+) {
+	let mut serial = 0;
+
+	while let Ok((mut socket, _)) = listener.accept().await {
+		serial += 1;
+
+		let body = native_task_references::read_http_body(&mut socket).await;
+
+		requests.send(body.clone()).unwrap();
+
+		let item = response_fn(&body, serial);
+		let id = format!("fixture-{serial}");
+		let frames = [
+			serde_json::json!({"type":"response.created","response":{"id":id}}),
+			serde_json::json!({"type":"response.output_item.done","item":item}),
+			serde_json::json!({"type":"response.completed","response":{"id":id,"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}}),
+		];
+		let data = frames
+			.iter()
+			.map(|v| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap()))
+			.collect::<String>();
+		let response = format!(
+			"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",
+			data.len()
+		);
+
+		socket.write_all(response.as_bytes()).await.unwrap();
+	}
+}
+
 fn response(body: &Value, serial: usize) -> Value {
 	if serial == 1 {
 		return serde_json::json!({"type":"function_call","id":"spawn","call_id":"spawn","namespace":"collaboration","name":"spawn_agent","arguments":serde_json::json!({"task_name":"child","message":"CHILD_APPROVAL","fork_turns":"none"}).to_string()});
@@ -218,38 +252,4 @@ async fn child_approval(assistant: bool) {
 
 async fn serve(listener: tokio::net::TcpListener, requests: UnboundedSender<Value>) {
 	serve_with_response(listener, requests, response).await;
-}
-
-async fn serve_with_response(
-	listener: tokio::net::TcpListener,
-	requests: UnboundedSender<Value>,
-	response_fn: fn(&Value, usize) -> Value,
-) {
-	let mut serial = 0;
-
-	while let Ok((mut socket, _)) = listener.accept().await {
-		serial += 1;
-
-		let body = native_task_references::read_http_body(&mut socket).await;
-
-		requests.send(body.clone()).unwrap();
-
-		let item = response_fn(&body, serial);
-		let id = format!("fixture-{serial}");
-		let frames = [
-			serde_json::json!({"type":"response.created","response":{"id":id}}),
-			serde_json::json!({"type":"response.output_item.done","item":item}),
-			serde_json::json!({"type":"response.completed","response":{"id":id,"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}}),
-		];
-		let data = frames
-			.iter()
-			.map(|v| format!("event: {}\ndata: {v}\n\n", v["type"].as_str().unwrap()))
-			.collect::<String>();
-		let response = format!(
-			"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",
-			data.len()
-		);
-
-		socket.write_all(response.as_bytes()).await.unwrap();
-	}
 }

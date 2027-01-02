@@ -4953,7 +4953,7 @@ fn agent_history_event_display(
 	completed_message_ids: &mut Vec<(String, String)>,
 ) -> Option<(&'static str, String)> {
 	Some(match event.event_kind.as_str() {
-			"reasoning_voice_handoff" | "plan_updated" | "collaboration_refused" => return None,
+			"reasoning_voice_handoff" | "plan_updated" | "collaboration_refused" | "grok_result" => return None,
 			"auth_recovery_started" | "auth_recovery_completed" => ("auth_recovery", format!("{}\n\n{}: {}\n\nSaved event; current sign-in status is not confirmed by this record.", if event.event_kind == "auth_recovery_started" { "Codex reported that provider sign-in recovery started." } else { "Codex reported that provider sign-in recovery succeeded." }, value["provider"].as_str().unwrap_or("Provider"), value["message"].as_str().unwrap_or(""))),
 			"partial_output" => partial_history_text(event, value, rendered_sources)?,
 			"native_warning" => ("execution_notice", value["text"].as_str().unwrap_or("Codex reported a warning.").to_owned()),
@@ -8110,6 +8110,14 @@ mod tests {
 		let owner = ProductStore::Available(store.clone());
 
 		agent_query_work(&store, "chosen").await;
+
+		// Show the Assistant's reply once, without a second row for the evidence.
+		store.enqueue_agent_event(decodex_database::EnqueueAgentEvent {
+			source_event_id: "external-evidence".into(),
+			work_item_id: "chosen".into(),
+			event_kind: "grok_result".into(),
+			payload: serde_json::json!({"result":{"posts":["https://x.com/smithsonian/status/1989000913701274058"]}}).to_string(),
+		}).await.unwrap();
 
 		for (index, messages, truncated) in [
 			(0, serde_json::json!([{ "text": "Saved result" }]), false),

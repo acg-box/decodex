@@ -43,7 +43,9 @@ const CURRENT_WORK_EVENT: &str = r#"
         WHERE ci.event_id=e.id AND (cw.state<>'open' OR cw.user_hold=1
             OR EXISTS(SELECT 1 FROM active_work_inputs i WHERE i.work_id=cw.id AND i.status IN('review','waiting'))
             OR cq.state='closed' OR cq.instruction_id<>ci.id OR cw.requirements_id<>ci.requirements_id)
-    ) AND CASE WHEN e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
+    ) AND CASE WHEN e.event_kind='grok_result' THEN EXISTS (
+        SELECT 1 FROM agent_work_items a WHERE a.id=e.work_item_id AND a.codex_thread_id=json_extract(e.payload,'$.threadId')
+    ) WHEN e.event_kind='followup_due' AND instr(e.source_event_id,'["work_assigned",')=1
         THEN CASE WHEN json_valid(e.payload) THEN EXISTS (
             SELECT 1 FROM works w WHERE w.id=json_extract(e.payload,'$.workId')
             AND w.requirements_id=json_extract(e.payload,'$.requirementsId')
@@ -889,7 +891,7 @@ impl SqliteStore {
 					SELECT ?2 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id=?2 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
 					UPDATE agent_inbox_events SET delivery_work_item_id = ?2, delivered_turn_id = ''
 					WHERE id = ?1 AND work_item_id IN (SELECT id FROM owned) AND disposition IS NULL
-					AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') OR (event_kind IN ('work_instruction','async_question_answer') AND work_item_id=?2 AND delivered_turn_id IS NULL)) AND (work_item_id=?2 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id)) AND (work_item_id<>?2 OR event_kind<>'worker_turn_completed')
+					AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'grok_result', 'assistant_result') OR (event_kind IN ('work_instruction','async_question_answer') AND work_item_id=?2 AND delivered_turn_id IS NULL)) AND (work_item_id=?2 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id)) AND (work_item_id<>?2 OR event_kind<>'worker_turn_completed')
 					AND (delivered_turn_id IS NULL OR (delivery_work_item_id = ?2 AND delivered_turn_id != ''))", rusqlite::params![event_id, id]).map_err(error::sqlite_error)?;
 
 				if changed != 1 { return Err(DatabaseError::Conflict.into()); }
@@ -1137,7 +1139,7 @@ impl SqliteStore {
 			} else { event };
 
 			if user_input_handled {
-				transaction.execute("UPDATE agent_inbox_events SET disposition = 'resolved', disposition_note = 'User input handled by completed Agent turn; work judgment is unchanged.', disposed_at_micros = max(created_at_micros, ?3) WHERE disposition IS NULL AND event_kind IN ('user_message', 'async_question_answer') AND delivery_work_item_id = ?1 AND delivered_turn_id = ?2", rusqlite::params![id, turn_id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
+				transaction.execute("UPDATE agent_inbox_events SET disposition = 'resolved', disposition_note = 'User input handled by completed Agent turn; work judgment is unchanged.', disposed_at_micros = max(created_at_micros, ?3) WHERE disposition IS NULL AND event_kind IN ('user_message', 'async_question_answer', 'grok_result') AND delivery_work_item_id = ?1 AND delivered_turn_id = ?2", rusqlite::params![id, turn_id, crate::unix_micros()?]).map_err(error::sqlite_error)?;
 			}
 
             if let Some((attempt,due))=retry {
@@ -1604,7 +1606,7 @@ impl SqliteStore {
 		let limit = page_limit(limit)?;
 
 		self.run(move |connection| {
-			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id IS NULL AND event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'work_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') ORDER BY id LIMIT ?1").map_err(error::sqlite_error)?.query_map([limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
+			connection.prepare("SELECT * FROM agent_inbox_events WHERE disposition IS NULL AND delivered_turn_id IS NULL AND event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'work_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'grok_result', 'assistant_result') ORDER BY id LIMIT ?1").map_err(error::sqlite_error)?.query_map([limit], event_row).map_err(error::sqlite_error)?.collect::<Result<Vec<_>, _>>().map_err(|error| error::sqlite_error(error).into())
 		}).await
 	}
 
@@ -1621,7 +1623,7 @@ impl SqliteStore {
 			connection.prepare(&format!("WITH RECURSIVE owned(id) AS (
 				SELECT ?1 UNION SELECT child.id FROM agent_work_items child JOIN owned ON child.parent_goal_id = owned.id WHERE owned.id = ?1 OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=owned.id))
 				SELECT * FROM agent_inbox_events e WHERE work_item_id IN (SELECT id FROM owned)
-				AND disposition IS NULL AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'assistant_result') OR (event_kind='work_instruction' AND work_item_id=?1 AND delivered_turn_id IS NULL))
+				AND disposition IS NULL AND (event_kind IN ('worker_turn_completed', 'automation_result', 'followup_due', 'assistant_instruction', 'user_message', 'collaboration_request', 'collaboration_result', 'research_completed', 'research_attention', 'grok_result', 'assistant_result') OR (event_kind='work_instruction' AND work_item_id=?1 AND delivered_turn_id IS NULL))
                 AND (work_item_id <> ?1 OR event_kind <> 'worker_turn_completed') AND (work_item_id=?1 OR event_kind='worker_turn_completed' OR NOT EXISTS(SELECT 1 FROM agent_managers WHERE work_id=work_item_id))
 				AND {CURRENT_WORK_EVENT}
 				AND (delivered_turn_id IS NULL OR (delivery_work_item_id = ?1 AND delivered_turn_id != ''))
