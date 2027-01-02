@@ -113,6 +113,21 @@ async fn personal_delegation_uses_native_policy_at_start_and_resume_without_chan
 				proactive,
 				"{version} {features} {enabled}"
 			);
+
+			let role = params["developerInstructions"].as_str().unwrap();
+
+			assert!(role.contains("ask_grok"));
+			assert!(role.contains("Never send that request through a Subagent"));
+
+			if proactive {
+				let hint = params["config"]["features.multi_agent_v2.multi_agent_mode_hint_text"]
+					.as_str()
+					.unwrap();
+
+				assert!(hint.contains("Call dedicated background tools directly"));
+				assert!(hint.contains("spawn_agent"));
+			}
+
 			assert!(params.get("multiAgentMode").is_none());
 		}
 	}
