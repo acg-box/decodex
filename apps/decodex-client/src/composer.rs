@@ -12,7 +12,10 @@ mod welcome;
 
 pub(crate) use self::{
 	attachments::{can_reference, references},
-	options::{available_efforts, default_speed_hint, effort_label, memory_enabled, speed_label},
+	options::{
+		available_efforts, current_chat_model, default_speed_hint, effort_label, memory_enabled,
+		pick_chat_model, speed_label,
+	},
 	typeahead::after_submit,
 	welcome::{blocked, empty, welcome},
 };

@@ -11,6 +11,7 @@ mod cursor;
 mod diagnostics;
 mod general;
 mod memory;
+mod models;
 mod recaps;
 mod research;
 mod shortcuts;
@@ -24,6 +25,7 @@ pub(crate) use self::{
 	},
 	connections::{ConversationSource, selected_source},
 	cursor::composer_input,
+	models::{grok_account, mount_grok},
 	recaps::{observe_recaps, record_recap},
 	shortcuts::{CYCLE_REASONING, CYCLE_SPEED, account_step, shortcut, shortcut_label},
 };
@@ -90,6 +92,7 @@ enum Tab {
 	#[default]
 	General,
 	Accounts,
+	Models,
 	Agents,
 	Appearance,
 	Shortcuts,
@@ -97,9 +100,10 @@ enum Tab {
 	Diagnostics,
 }
 impl Tab {
-	const ALL: [Self; 7] = [
+	const ALL: [Self; 8] = [
 		Self::General,
 		Self::Accounts,
+		Self::Models,
 		Self::Agents,
 		Self::Appearance,
 		Self::Shortcuts,
@@ -111,6 +115,7 @@ impl Tab {
 		match self {
 			Self::General => ("General", "settings"),
 			Self::Accounts => ("Accounts", "team-members"),
+			Self::Models => ("Models", "navigation-assistant"),
 			Self::Agents => ("Agents", "agents"),
 			Self::Appearance => ("Appearance", "eye"),
 			Self::Shortcuts => ("Shortcuts", "keyboard"),
@@ -927,6 +932,7 @@ fn page(client: Client, selected: Tab, animate: bool) -> View {
 					),
 				)
 				.child(accounts::panel(client)),
+		Tab::Models => titled(models::panel(client)),
 		Tab::Agents => titled(agents::panel(client)),
 		Tab::Appearance => titled(general::appearance()),
 		Tab::Shortcuts => titled(shortcuts::panel()),

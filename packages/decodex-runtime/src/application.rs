@@ -2761,6 +2761,30 @@ impl ServiceApplication {
 						ConversationModelReviewResult::Available,
 					),
 				),
+			QueryPayload::GetGrokCatalog => {
+				#[cfg(target_os = "macos")]
+				let catalog = crate::agent::grok::catalog().await.map_err(str::to_owned);
+				#[cfg(not(target_os = "macos"))]
+				let catalog = Err("Grok Build requires macOS.".to_owned());
+
+				QueryResultPayload::GrokCatalog(catalog)
+			},
+			QueryPayload::ExchangeGrokAccount { sign_in } => {
+				#[cfg(target_os = "macos")]
+				let quota = crate::agent::grok::account(*sign_in).await.map_err(str::to_owned);
+				#[cfg(not(target_os = "macos"))]
+				let quota = {
+					let _ = sign_in;
+
+					Err("Grok Build requires macOS.".to_owned())
+				};
+
+				QueryResultPayload::GrokQuota(quota)
+			},
+			QueryPayload::GetAgentModelSelection { work_id } =>
+				self.query_model_selection(work_id.as_str()).await,
+			QueryPayload::GetAgentModelSettings { work_id } =>
+				self.query_model_settings(work_id.as_str()).await,
 			QueryPayload::GetInitialModelCatalog { request } =>
 				QueryResultPayload::InitialModelCatalog(match self.conversations.runtime() {
 					Some(runtime) =>
@@ -3053,6 +3077,10 @@ impl Application for ServiceApplication {
 			| QueryPayload::GetConversationCreationReceipt { .. } =>
 				self.query_ordinary_recovery(&query.payload).await,
 			QueryPayload::GetConversationModelReview { .. }
+			| QueryPayload::GetAgentModelSelection { .. }
+			| QueryPayload::GetAgentModelSettings { .. }
+			| QueryPayload::GetGrokCatalog
+			| QueryPayload::ExchangeGrokAccount { .. }
 			| QueryPayload::GetInitialModelCatalog { .. }
 			| QueryPayload::GetAgentCapabilities
 			| QueryPayload::GetConversationModelSettings { .. }
@@ -3071,14 +3099,10 @@ impl Application for ServiceApplication {
 				QueryResultPayload::McpLogin(query_mcp_login(self.agent.as_ref(), request).await),
 			QueryPayload::GetAgentHookSettings { work_id } =>
 				self.query_hook_settings(work_id.as_str()).await,
-			QueryPayload::GetAgentModelSelection { work_id } =>
-				self.query_model_selection(work_id.as_str()).await,
 			QueryPayload::GetAgentPermissionProfiles { work_id } =>
 				self.query_permission_profiles(work_id.as_str()).await,
 			QueryPayload::GetAgentLiveReviewer { work_id, include_models } =>
 				self.query_live_reviewer(work_id.as_str(), *include_models).await,
-			QueryPayload::GetAgentModelSettings { work_id } =>
-				self.query_model_settings(work_id.as_str()).await,
 			edit @ QueryPayload::GetAgentPromptEdit { .. } => self.query_prompt_edit(edit).await,
 			QueryPayload::GetAgentPromptInputDirectory { .. }
 			| QueryPayload::GetAgentPromptInputSend { .. }

@@ -506,6 +506,8 @@ fn is_settings(section: Section) -> bool {
 }
 
 fn settings_dialog(client: Client) -> impl IntoElement {
+	settings::mount_grok();
+
 	prelude::when(
 		move || is_settings(client.section.get()),
 		move || {

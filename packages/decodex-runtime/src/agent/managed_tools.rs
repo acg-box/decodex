@@ -487,7 +487,7 @@ impl AgentCoordinator {
 			let permitted = match kind.as_str() {
 				"grok_result" =>
 					return Err(AgentError::Rejected(
-						"Only report the Grok search result in this chat.".into(),
+						"Only report the Grok result in this chat.".into(),
 					)),
 				"assistant_result" =>
 					call.tool == "work_manage"
@@ -517,8 +517,8 @@ impl AgentCoordinator {
 		}
 
 		#[cfg(target_os = "macos")]
-		if call.tool == "grok_x_search" {
-			return Ok(ToolOutput::Grok(self.grok_search(&item, &call.arguments).await?));
+		if call.tool == "ask_grok" {
+			return Ok(ToolOutput::Grok(self.ask_grok(&item, &call.arguments).await?));
 		}
 		if call.tool == "agent_read_work" && task_history::is_work_search(&call.arguments) {
 			return Ok(ToolOutput::Search(Box::new(WorkSearch::new(self, &item, &call.arguments))));

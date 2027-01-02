@@ -696,6 +696,20 @@ pub(crate) fn speed_label(id: &str) -> &str {
 	}
 }
 
+pub(crate) fn current_chat_model(
+	client: Client,
+) -> (Option<ConversationModel>, Vec<AgentModelDto>) {
+	(model(client), client.composer.options.catalog.get().models.clone())
+}
+
+pub(crate) fn pick_chat_model(client: Client, id: &str) {
+	let (_, latest) = current_chat_model(client);
+
+	if let Some(model) = latest.iter().find(|item| item.model.as_str() == id) {
+		choose_model(client, model);
+	}
+}
+
 fn observe_catalog_source(
 	client: Client,
 	context: Memo<Option<Source>>,

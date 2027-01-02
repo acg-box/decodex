@@ -590,7 +590,7 @@ fn private_tools() -> Value {
 	let mut names = vec!["assistant_read", "assistant_manage", "assistant_memory"];
 
 	if cfg!(target_os = "macos") {
-		names.insert(0, "grok_x_search");
+		names.insert(0, "ask_grok");
 	}
 
 	serde_json::json!(names)

@@ -1,4 +1,4 @@
-//! Accept evidence only from Grok Build's completed X search, including replay.
+//! Keep the last response separate from the previous turns in ACP session/load.
 //! Never retain thoughts or pass through arbitrary tool output and metadata.
 use std::collections::{BTreeSet, HashMap};
 
@@ -6,11 +6,18 @@ use agent_client_protocol::v1::schema::{
 	ContentBlock, SessionId, SessionNotification, SessionUpdate, ToolCall, ToolCallId,
 	ToolCallStatus,
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use reqwest::Url;
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
+
+use decodex_database::GrokKind;
 
 #[derive(Default)]
 pub(super) struct Evidence {
 	session: Option<SessionId>,
+	prior: String,
 	input: String,
 	answer: String,
 	calls: HashMap<ToolCallId, ToolCall>,
@@ -33,8 +40,18 @@ impl Evidence {
 				}
 			},
 			SessionUpdate::UserMessageChunk(chunk) => {
+				if !self.answer.is_empty() || !self.calls.is_empty() {
+					self.prior = digest(&self.prior, &self.input);
+
+					self.input.clear();
+					self.answer.clear();
+					self.calls.clear();
+				}
+
 				if let ContentBlock::Text(text) = chunk.content {
 					self.input.push_str(&text.text);
+				} else {
+					self.invalid = true;
 				}
 			},
 			SessionUpdate::ToolCall(call) => {
@@ -53,43 +70,77 @@ impl Evidence {
 		}
 	}
 
-	pub fn result(&self, id: &SessionId, replay: Option<&str>) -> Result<Value, &'static str> {
+	pub fn verify(&self, id: &SessionId, expected: &str) -> Result<(), &'static str> {
 		if self.invalid
 			|| self.session.as_ref() != Some(id)
-			|| replay.is_some_and(|expected| self.input != expected)
+			|| self.input.is_empty()
+			|| digest(&self.prior, &self.input) != expected
 		{
+			return Err("Grok history has changed or is incomplete. Start a new request.");
+		}
+
+		Ok(())
+	}
+
+	pub fn result(&self, id: &SessionId, kind: GrokKind) -> Result<Value, &'static str> {
+		if self.invalid || self.session.as_ref() != Some(id) {
 			return Err("Grok did not return the requested session.");
 		}
 
-		let mut sources = BTreeSet::new();
+		let mut sources = BTreeSet::<String>::new();
+		let allowed = match kind {
+			GrokKind::XSearch => Some("x_search"),
+			GrokKind::Research => Some("web_search"),
+			GrokKind::Analysis => None,
+		};
 
 		for call in self.calls.values() {
 			let Some(tool) = call.meta.as_ref().and_then(|m| m.get("x.ai/tool")) else {
 				return Err("Grok returned an unidentified tool.");
 			};
+			let name = tool["name"].as_str();
 
 			if tool["namespace"] != "grok_build"
-				|| !matches!(tool["name"].as_str(), Some("search_tool" | "x_search"))
+				|| name.is_none()
+				|| (name != Some("search_tool") && name != allowed)
 			{
-				return Err("Grok used a tool outside the requested X search.");
+				return Err("Grok used a tool outside the approved scope.");
 			}
-			if tool["name"] == "x_search"
+			if name == allowed
 				&& call.status == ToolCallStatus::Completed
-				&& let Some(links) =
-					call.raw_output.as_ref().and_then(|v| v["citations"].as_array())
+				&& let Some(output) = &call.raw_output
 			{
-				sources.extend(links.iter().filter_map(Value::as_str).filter(|s| post_url(s)));
+				let links =
+					output["citations"].as_array().into_iter().flatten().filter_map(Value::as_str);
+
+				match kind {
+					GrokKind::XSearch =>
+						sources.extend(links.filter(|s| post_url(s)).map(str::to_owned)),
+					GrokKind::Research => {
+						sources.extend(links.filter(|s| public_url(s)).map(str::to_owned));
+
+						if let Some(content) = output["content"].as_str() {
+							web_sources(content, &mut sources);
+						}
+					},
+					GrokKind::Analysis => {},
+				}
 			}
 		}
 
-		if sources.is_empty() {
-			return Err("Grok returned no verifiable X posts. Do not cite an unverified link.");
+		let mut result = serde_json::json!({});
+
+		if allowed.is_some() {
+			if sources.is_empty() {
+				return Err("Grok returned no verifiable sources. Do not cite an unverified link.");
+			}
+
+			let field = if kind == GrokKind::XSearch { "posts" } else { "sources" };
+
+			result[field] = serde_json::json!(sources.into_iter().take(20).collect::<Vec<_>>());
 		}
 
-		let mut result =
-			serde_json::json!({"posts":sources.into_iter().take(20).collect::<Vec<_>>()});
-		// The model may add a plausible link even if the search did not return it.
-		// Keep citation provenance independent of the optional plain-text summary.
+		// Do not let generated links impersonate evidence from a completed tool.
 		let answer = self.answer.trim();
 
 		if !answer.is_empty()
@@ -99,10 +150,64 @@ impl Evidence {
 			&& !answer.to_ascii_lowercase().contains("x.com/")
 		{
 			result["summary"] = serde_json::json!(answer);
+		} else if kind == GrokKind::Analysis {
+			return Err("Grok did not return a usable assessment.");
 		}
 
 		Ok(result)
 	}
+}
+
+pub(super) fn digest(previous: &str, prompt: &str) -> String {
+	let mut hash = Sha256::new();
+
+	hash.update(previous);
+	hash.update(prompt.as_bytes());
+
+	URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+
+// Grok Build may leave citations empty and return the web_search links as
+// a numbered Markdown list. Read only the first link of each result. Neither
+// snippets nor generated assistant text can supply additional destinations.
+fn web_sources(content: &str, sources: &mut BTreeSet<String>) {
+	let Some(list) = content.trim_start().strip_prefix("Links:\n") else { return };
+	let mut events = Parser::new(list);
+	let mut result = false;
+
+	if !matches!(events.next(), Some(Event::Start(Tag::List(Some(1))))) {
+		return;
+	}
+
+	for event in events {
+		match event {
+			Event::End(TagEnd::List(_)) | Event::Start(Tag::List(_)) => break,
+			Event::Start(Tag::Item) => result = true,
+			Event::Start(Tag::Link { dest_url, .. }) if result && public_url(&dest_url) => {
+				sources.insert(dest_url.into_string());
+
+				result = false;
+			},
+			Event::Start(Tag::Paragraph) => {},
+			_ => result = false,
+		}
+	}
+}
+
+fn public_url(link: &str) -> bool {
+	link.len() <= 2_048
+		&& !link.chars().any(char::is_whitespace)
+		&& Url::parse(link).is_ok_and(|url| {
+			matches!(url.scheme(), "https" | "http")
+				&& url.username().is_empty()
+				&& url.password().is_none()
+				&& url.domain().is_some_and(|domain| {
+					domain.contains('.')
+						&& !domain.ends_with(".local")
+						&& !domain.ends_with(".localhost")
+				})
+		})
+		&& !decodex_core::contains_credential_material(link)
 }
 
 fn post_url(url: &str) -> bool {
@@ -114,4 +219,26 @@ fn post_url(url: &str) -> bool {
 		&& !id.is_empty()
 		&& id.bytes().all(|b| b.is_ascii_digit())
 		&& id.parse::<u64>().is_ok_and(|n| n > 0)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::collections::BTreeSet;
+
+	use crate::agent::grok::evidence;
+
+	#[test]
+	fn web_evidence_uses_only_primary_result_links() {
+		let mut links = BTreeSet::new();
+
+		evidence::web_sources(
+			"Links:\n1. [First](https://museum.example.org/access)\n2. [Second](https://gallery.example.org/visit) [ignore](https://example.com/snippet)\n3. [Local](http://localhost/a)\n4. [File](file:///home/private)\n\n[Ignore](https://example.org/snippet)",
+			&mut links,
+		);
+
+		assert_eq!(
+			links.into_iter().collect::<Vec<_>>(),
+			["https://gallery.example.org/visit", "https://museum.example.org/access"]
+		);
+	}
 }

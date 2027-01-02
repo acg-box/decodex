@@ -1,8 +1,9 @@
-//! One approved public X search. The Assistant can work on other things while
+//! One user-approved Grok contribution. The Assistant can work on other things while
 //! Grok runs. Its answer arrives once through the same scoped Inbox as other work.
 mod acp;
 mod cli;
 mod evidence;
+mod models;
 
 use std::time::Duration;
 
@@ -11,25 +12,28 @@ use rmcp::{
 	model::{ElicitRequestParams, ElicitationAction, ElicitationSchema, RequestMetaObject},
 	service::RequestContext,
 };
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
 	sync::{oneshot, oneshot::Sender},
 	time,
 };
-use tokio_util::sync::CancellationToken;
 
 use crate::agent::{AgentCoordinator, AgentError, AgentWorkItem};
 use acp::OFFLINE;
 use cli::Cli;
-use decodex_database::SqliteStore;
+use decodex_core::assistant::GrokSelection;
+use decodex_database::{GrokBinding, GrokKind, SqliteStore};
+use decodex_protocol::{GrokCatalog, GrokQuota};
 
 type Started = Sender<Result<Value, String>>;
 
 const UNAVAILABLE: &str = "Grok Build is unavailable. Nothing was sent.";
-const NO_SEND: &str = "The Grok search was not authorized. Do not retry or send it another way.";
+const NO_SEND: &str = "The Grok request was not authorized. Do not retry or send it another way.";
 
 pub(super) struct Approval {
 	query: String,
+	notice: String,
 	approve: Sender<Started>,
 }
 impl Approval {
@@ -51,14 +55,12 @@ impl Approval {
 				message: self.query,
 				requested_schema: ElicitationSchema::builder()
 					.required_bool_property("sendToGrok", |field| {
-						field
-							.title("Send this X search to Grok Build?")
-							.description("X search uses Grok Ultra. Extra charges may apply.")
+						field.title("Send to Grok Build?").description(self.notice)
 					})
 					.build()?,
 			})
 			.await
-			.map_err(|_| "Codex could not confirm the Grok search. Nothing was sent.")?;
+			.map_err(|_| "Codex could not confirm the Grok request. Nothing was sent.")?;
 
 		if response.action != ElicitationAction::Accept
 			|| !response.content.is_some_and(|v| v["sendToGrok"] == true)
@@ -74,17 +76,61 @@ impl Approval {
 	}
 }
 
+struct Request {
+	kind: GrokKind,
+	query: String,
+	choice: Option<GrokSelection>,
+	previous: Option<(i64, GrokBinding)>,
+}
+impl Request {
+	fn selection(&self) -> Option<&GrokSelection> {
+		self.previous.as_ref().map(|(_, prior)| &prior.selection).or(self.choice.as_ref())
+	}
+
+	fn notice(&self) -> String {
+		let kind = match self.kind {
+			GrokKind::Analysis => "Independent review",
+			GrokKind::Research => "Web research",
+			GrokKind::XSearch => "X search",
+		};
+		let model = self
+			.selection()
+			.and_then(|s| s.model.strip_prefix("grok-"))
+			.map(|name| format!("Grok {name} · Ultra plan"))
+			.unwrap_or_else(|| "Grok Ultra".to_owned());
+		let follow = self
+			.previous
+			.as_ref()
+			.map(|(_, prior)| {
+				let topic = prior.query.lines().next().unwrap_or_default();
+				let short = topic.chars().take(80).collect::<String>();
+				let suffix = if short.len() < prior.query.len() { "…" } else { "" };
+
+				format!("Continue “{short}{suffix}”. ")
+			})
+			.unwrap_or_default();
+
+		format!("{follow}{kind} · {model}. Extra charges may apply.")
+	}
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Arguments {
+	kind: GrokKind,
+	query: String,
+	continue_from: Option<i64>,
+}
+
 impl AgentCoordinator {
-	pub(super) async fn grok_search(
+	pub(super) async fn ask_grok(
 		&mut self,
 		item: &AgentWorkItem,
 		args: &Value,
 	) -> Result<Approval, AgentError> {
-		let query = query(args)
-			.ok_or_else(|| {
-				AgentError::Rejected("Use a short public X query without credentials.".into())
-			})?
-			.to_owned();
+		let args = parse(args).ok_or_else(|| {
+			AgentError::Rejected("Use a self-contained public request without credentials.".into())
+		})?;
 		let Some(thread) = item.codex_thread_id.clone() else {
 			return Err(AgentError::Rejected(NO_SEND.into()));
 		};
@@ -108,9 +154,32 @@ impl AgentCoordinator {
 			return Err(AgentError::Rejected(NO_SEND.into()));
 		}
 
+		let previous = match args.continue_from {
+			Some(id) => {
+				let prior =
+					self.store.grok_previous(owner.clone(), thread.clone(), id).await.map_err(
+						|_| {
+							AgentError::Rejected(
+						"Use the latest completed Grok request in this chat. Nothing was sent.".into(),
+					)
+						},
+					)?;
+
+				Some((id, prior))
+			},
+			None => None,
+		};
+		let settings = self
+			.store
+			.assistant_settings(owner.clone())
+			.await?
+			.ok_or_else(|| AgentError::Rejected(NO_SEND.into()))?;
+		let query = args.query;
+		let request =
+			Request { query: query.clone(), kind: args.kind, choice: settings.grok, previous };
+		let notice = request.notice();
 		let (approve, accepted) = oneshot::channel::<Started>();
 		let store = self.store.clone();
-		let request = query.clone();
 		let stop = self.managed_tools.grok_cancel(&thread, &turn);
 
 		self.managed_tools.background.spawn(async move {
@@ -120,13 +189,10 @@ impl AgentCoordinator {
 			let mut ready = Some(ready);
 			let mut submitted = None;
 			let result = bounded(async {
-				let cli = Cli::open().await?;
-
-				cli.check_usage().await?;
-
+				let cli = Cli::for_session(request.previous.as_ref().map(|(_, prior)| prior)).await?;
 				// Commit the binding first. The MCP caller can then finish its turn
 				// while only this worker retains the native ACP connection.
-				let admit = async |session: String| {
+				let admit = async |binding: GrokBinding| {
 					let Some(tx) = ready.as_ref() else { return Err(NO_SEND) };
 
 					if tx.is_closed() || stop.is_cancelled() {
@@ -134,25 +200,25 @@ impl AgentCoordinator {
 					}
 
 					let id = store
-						.start_grok_search(owner, thread, turn, request.clone(), session.clone())
+						.start_grok_search(owner, thread, turn, binding.clone())
 						.await
-						.map_err(|_| "This request has changed or already has a Grok search.")?;
+						.map_err(|_| "This request has changed or already has a Grok result.")?;
 
-					submitted = Some((id, session));
+					submitted = Some((id, binding));
 
 					let status = serde_json::json!({
 						"status": "queued",
 						"requestId": id,
-						"delivery": "Decodex queued the search. Grok has not confirmed the result. This chat will receive grok_result. Continue other work. Do not resend."
+						"delivery": "Decodex queued the request. Grok has not confirmed the result. This chat will receive grok_result. Continue other work. Do not resend."
 					});
 
 					ready.take().ok_or(NO_SEND)?.send(Ok(status)).map_err(|_| NO_SEND)
 				};
 
-				acp::run(&cli, &request, None, &stop, admit).await
+				acp::run(&cli, &request, &stop, admit).await
 			})
 			.await;
-			let Some((id, session)) = submitted else {
+			let Some((id, binding)) = submitted else {
 				if let Some(tx) = ready {
 					let _ = tx.send(Err(result.err().unwrap_or(UNAVAILABLE).into()));
 				}
@@ -160,7 +226,7 @@ impl AgentCoordinator {
 				return Ok(false);
 			};
 			let result = if result == Err(OFFLINE) && !stop.is_cancelled() {
-				recover(&request, &session).await
+				recover(&binding).await
 			} else {
 				result
 			};
@@ -172,16 +238,16 @@ impl AgentCoordinator {
 			deliver(&store, id, result).await
 		});
 
-		Ok(Approval { query, approve })
+		Ok(Approval { query, notice, approve })
 	}
 
 	pub(crate) async fn recover_grok_searches(&mut self) -> Result<(), AgentError> {
-		for (request, query, session) in self.store.pending_grok_searches().await? {
+		for (request, binding) in self.store.pending_grok_searches().await? {
 			let store = self.store.clone();
 
-			self.managed_tools.background.spawn(async move {
-				deliver(&store, request, recover(&query, &session).await).await
-			});
+			self.managed_tools
+				.background
+				.spawn(async move { deliver(&store, request, recover(&binding).await).await });
 		}
 
 		Ok(())
@@ -189,9 +255,13 @@ impl AgentCoordinator {
 }
 
 pub(super) fn tool() -> Value {
-	serde_json::json!({"name":"grok_x_search",
-		"description":"Only when the user explicitly asks Grok to search public X posts. Send one public query for user confirmation. No personal context, files or credentials. Continue other work after submission. A grok_result arrives in this chat automatically. Do not poll, resend or use another provider.",
-		"inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":320}},"required":["query"],"additionalProperties":false}})
+	serde_json::json!({"name":"ask_grok",
+		"description":"When the user asks for Grok's contribution, propose a self-contained public task for their confirmation. Use analysis for an independent assessment, research for public web sources, x_search for public X posts. Do not include private context, files or credentials. For an explicit follow-up in this chat only, set continueFrom to the last related grok_result.requestId. Otherwise omit it for a fresh session. Continue other work after submission. A grok_result arrives automatically. Do not poll, resubmit or substitute providers.",
+		"inputSchema":{"type":"object","properties":{
+			"kind":{"type":"string","enum":["analysis","research","x_search"]},
+			"query":{"type":"string","minLength":1,"maxLength":4_096},
+			"continueFrom":{"type":"integer","minimum":1}
+		},"required":["kind","query"],"additionalProperties":false}})
 }
 
 #[cfg(test)]
@@ -199,26 +269,57 @@ pub(super) async fn remove_test_session(id: &str) {
 	Cli::open().await.unwrap().remove_test_session(id).await;
 }
 
-fn query(args: &Value) -> Option<&str> {
-	let text = args["query"].as_str()?.trim();
+pub(crate) async fn catalog() -> Result<Option<GrokCatalog>, &'static str> {
+	let cli = Cli::open().await?;
 
-	(args.as_object()?.len() == 1
-		&& (1..=320).contains(&text.chars().count())
-		&& !text
-			.chars()
-			.any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-		&& !decodex_core::contains_credential_material(text))
-	.then_some(text)
+	if cli.identity().await?.is_none() {
+		return Ok(None);
+	}
+
+	acp::catalog(&cli).await.map(Some)
 }
 
-async fn recover(query: &str, session: &str) -> Result<Value, &'static str> {
+pub(crate) async fn account(sign_in: bool) -> Result<Option<GrokQuota>, &'static str> {
+	let cli = Cli::open().await?;
+
+	if cli.identity().await?.is_none() {
+		if !sign_in {
+			return Ok(None);
+		}
+
+		cli.sign_in().await?;
+	}
+
+	cli.quota().await.map(Some).ok_or("Could not verify Ultra usage. Check Grok Build.")
+}
+
+fn parse(args: &Value) -> Option<Arguments> {
+	let mut args = serde_json::from_value::<Arguments>(args.clone()).ok()?;
+	let text = args.query.trim();
+
+	if !(1..=4_096).contains(&text.chars().count())
+		|| args.continue_from.is_some_and(|id| id <= 0)
+		|| text.chars().any(|c| {
+			(c.is_control() && c != '\n' && c != '\t')
+				|| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+		})
+		|| decodex_core::contains_credential_material(text)
+	{
+		return None;
+	}
+
+	args.query = text.to_owned();
+
+	Some(args)
+}
+
+async fn recover(binding: &GrokBinding) -> Result<Value, &'static str> {
 	bounded(async {
-		let cli = Cli::open().await.map_err(
-			|_| "Grok Build could not reopen the original search. Do not resend the query.",
+		let cli = Cli::for_session(Some(binding)).await.map_err(
+			|_| "Grok Build could not reopen the original session. Do not resend the request.",
 		)?;
 
-		acp::run(&cli, query, Some(session), &CancellationToken::new(), async |_| Err(NO_SEND))
-			.await
+		acp::recover(&cli, binding).await
 	})
 	.await
 }
@@ -228,7 +329,7 @@ async fn bounded(
 ) -> Result<Value, &'static str> {
 	time::timeout(Duration::from_secs(180), future)
 		.await
-		.unwrap_or(Err("Grok timed out. Do not resend the query."))
+		.unwrap_or(Err("Grok timed out. Do not resend the request."))
 }
 
 async fn deliver(

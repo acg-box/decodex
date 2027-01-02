@@ -324,6 +324,7 @@ mod tests {
 
 		let settings = AssistantSettings {
 			mandate: "Ongoing preferences".into(),
+			grok: None,
 			renew_after_turns: 24,
 			ragflow: Some(RagflowConnection {
 				url: "https://memory.example.com".into(),

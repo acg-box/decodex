@@ -87,8 +87,8 @@ impl Component for PanelFixture {
 fn grok_params() -> Value {
 	serde_json::json!({"mode":"form","serverName":"decodex","message":"Smithsonian museum reopenings",
 		"requestedSchema":{"type":"object","properties":{"sendToGrok":{"type":"boolean",
-			"title":"Send this X search to Grok Build?",
-			"description":"X search uses Grok Ultra. Extra charges may apply."}},"required":["sendToGrok"]}})
+			"title":"Send to Grok Build?",
+			"description":"X search · Grok Ultra. Extra charges may apply."}},"required":["sendToGrok"]}})
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn confirmation_describes_only_the_sent_response() {
 }
 
 #[test]
-fn grok_search_has_one_explicit_action_and_one_way_out() {
+fn grok_request_has_one_explicit_action_and_one_way_out() {
 	let params = grok_params();
 	let fields = decodex_protocol::mcp_request_fields(&params).unwrap();
 

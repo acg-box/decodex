@@ -14,13 +14,27 @@ use crate::agent::{
 	},
 };
 use decodex_codex::app_server_client::RequestId;
-use decodex_database::SqliteStore;
+use decodex_core::assistant::GrokSelection;
+use decodex_database::{AgentWorkItem, GrokBinding, GrokKind, SqliteStore};
 
 const QUERY: &str = "Find an original @smithsonian post about museums reopening in November 2025. Include the date and the official X post URL.";
 
+fn binding(query: &str, session: &str) -> GrokBinding {
+	GrokBinding {
+		kind: GrokKind::XSearch,
+		query: query.into(),
+		session_id: session.into(),
+		scratch_id: "test".into(),
+		previous: None,
+		account: "account".into(),
+		prompts_digest: "digest".into(),
+		selection: GrokSelection { model: "grok-example".into(), effort: None, speed: None },
+	}
+}
+
 fn response(_: &Value, serial: usize) -> Value {
 	if serial == 1 {
-		return serde_json::json!({"type":"function_call","id":"search","call_id":"search","namespace":"mcp__decodex","name":"grok_x_search","arguments":serde_json::json!({"query":QUERY}).to_string()});
+		return serde_json::json!({"type":"function_call","id":"search","call_id":"search","namespace":"mcp__decodex","name":"ask_grok","arguments":serde_json::json!({"query":QUERY,"kind":"x_search"}).to_string()});
 	}
 
 	serde_json::json!({"type":"message","role":"assistant","id":format!("done-{serial}"),"content":[{"type":"output_text","text":"DONE"}]})
@@ -192,7 +206,7 @@ async fn qualify(policy: &str, sandbox: &str, send: bool) {
 
 					assert_eq!(pending.len(), 1);
 
-					session = Some(pending[0].2.clone());
+					session = Some(pending[0].1.session_id.clone());
 
 					agent
 						.enqueue_user_message(
@@ -268,15 +282,19 @@ async fn reject_project(agent: &mut AgentCoordinator) {
 
 	let other = store.get_agent_work_item("project".into()).await.unwrap();
 
-	assert!(agent.grok_search(&other, &serde_json::json!({"query":QUERY})).await.is_err());
+	assert!(
+		agent
+			.ask_grok(&other, &serde_json::json!({"query":QUERY,"kind":"x_search"}))
+			.await
+			.is_err()
+	);
 	assert!(
 		store
 			.start_grok_search(
 				"project".into(),
 				other.codex_thread_id.unwrap(),
 				other.active_turn_id.unwrap(),
-				QUERY.into(),
-				"foreign".into()
+				binding(QUERY, "foreign")
 			)
 			.await
 			.is_err()
@@ -330,15 +348,14 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 			owner.id.clone(),
 			thread.clone(),
 			turn.clone(),
-			QUERY.into(),
-			session.into(),
+			binding(QUERY, session),
 		)
 	};
 	let id = start("first").await.unwrap();
 
 	assert!(start("first").await.is_err());
 	assert!(start("duplicate").await.is_err());
-	assert_eq!(store.pending_grok_searches().await.unwrap(), [(id, QUERY.into(), "first".into())]);
+	assert_eq!(store.pending_grok_searches().await.unwrap(), [(id, binding(QUERY, "first"))]);
 
 	agent
 		.assistant_tool(
@@ -404,18 +421,14 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 		iter::from_fn(|| sent.try_recv().ok()).find(|r| r["method"] == "turn/start").unwrap();
 	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
 
-	assert_eq!(reply["params"]["parentTurnId"], turn);
-	assert_eq!(owner.codex_thread_id.as_ref(), Some(&thread));
-	assert!(owner.active_turn_id.is_some());
-	assert_eq!(
-		store
-			.chat_wake_kind(owner.id.clone(), owner.active_turn_id.clone().unwrap())
+	verify_origin(&store, &owner, &reply, &thread, &turn).await;
+
+	assert!(
+		agent
+			.ask_grok(&owner, &serde_json::json!({"query":QUERY,"kind":"x_search"}))
 			.await
-			.unwrap()
-			.as_deref(),
-		Some("grok_result")
+			.is_err()
 	);
-	assert!(agent.grok_search(&owner, &serde_json::json!({"query":QUERY})).await.is_err());
 
 	tests::complete(&mut agent, "personal").await;
 
@@ -450,8 +463,7 @@ async fn grok_cancel_and_archive_prevent_recovery_and_late_wakes() {
 			owner.id.clone(),
 			thread.clone(),
 			turn.clone(),
-			key.into(),
-			format!("session-{key}"),
+			binding(key, &format!("session-{key}")),
 		)
 	};
 	let stopped = start("one").await.unwrap();
@@ -495,4 +507,87 @@ async fn grok_cancel_and_archive_prevent_recovery_and_late_wakes() {
 	assert_eq!(results.len(), 1);
 	assert!(results[0].payload.contains("arrived"));
 	assert!(results[0].disposition.is_some());
+}
+
+async fn verify_origin(
+	store: &SqliteStore,
+	owner: &AgentWorkItem,
+	reply: &Value,
+	thread: &str,
+	turn: &str,
+) {
+	assert_eq!(reply["params"]["parentTurnId"], turn);
+	assert_eq!(owner.codex_thread_id.as_deref(), Some(thread));
+	assert!(owner.active_turn_id.is_some());
+	assert_eq!(
+		store
+			.chat_wake_kind(owner.id.clone(), owner.active_turn_id.clone().unwrap())
+			.await
+			.unwrap()
+			.as_deref(),
+		Some("grok_result")
+	);
+}
+#[tokio::test]
+async fn only_the_latest_delivered_result_can_continue_a_grok_session() {
+	let (mut agent, _sent, _root) = tests::fixture().await;
+	let store = agent.store.clone();
+
+	store
+		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	agent.enqueue_user_message("personal", "request", "Consult Grok.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+	let thread = owner.codex_thread_id.unwrap();
+	let initial = binding(QUERY, "private");
+	let id = store
+		.start_grok_search(
+			"personal".into(),
+			thread.clone(),
+			owner.active_turn_id.unwrap(),
+			initial.clone(),
+		)
+		.await
+		.unwrap();
+	let read = |chat: &str, native: &str| store.grok_previous(chat.into(), native.into(), id);
+
+	assert!(read("personal", &thread).await.is_err());
+
+	tests::complete(&mut agent, "personal").await;
+
+	assert!(
+		store.finish_grok_search(id, Some(serde_json::json!({"summary":"Done"}))).await.unwrap()
+	);
+	assert!(read("personal", &thread).await.is_err());
+
+	agent.wake_pending().await.unwrap();
+
+	tests::complete(&mut agent, "personal").await;
+
+	assert_eq!(read("personal", &thread).await.unwrap(), initial);
+	assert!(read("another", &thread).await.is_err());
+	assert!(read("personal", "unrelated").await.is_err());
+
+	agent.enqueue_user_message("personal", "follow", "Continue.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let turn = store.get_agent_work_item("personal".into()).await.unwrap().active_turn_id.unwrap();
+	let send =
+		|next| store.start_grok_search("personal".into(), thread.clone(), turn.clone(), next);
+	let next = GrokBinding { query: "One change".into(), previous: Some(id), ..initial };
+
+	assert!(send(GrokBinding { account: "other".into(), ..next.clone() }).await.is_err());
+	assert!(send(GrokBinding { session_id: "other".into(), ..next.clone() }).await.is_err());
+
+	let mut changed = next.clone();
+
+	changed.selection.model = "grok-other".into();
+
+	assert!(send(changed).await.is_err());
+	assert!(send(next.clone()).await.is_ok());
+	assert!(send(GrokBinding { query: "A conflicting change".into(), ..next }).await.is_err());
+	assert!(read("personal", &thread).await.is_err());
 }

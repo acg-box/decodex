@@ -49,6 +49,7 @@ mod desktop_drafts;
 mod desktop_ordinary_drafts;
 mod dictation;
 mod doctor;
+mod grok;
 mod item_context;
 mod local_transport;
 mod mcp_elicitation;
@@ -212,6 +213,7 @@ pub use self::{
 		DoctorContractError, DoctorEvidence, DoctorIssue, DoctorReport, DoctorStatus, EgmStatus,
 		MAX_DOCTOR_CHECKS, NativeProcessDiagnostics,
 	},
+	grok::{GrokCatalog, GrokModel, GrokOptions, GrokQuota},
 	local_transport::{
 		LocalTransportAuthority, LocalTransportListener, LocalTransportRefusal,
 		LocalTransportStream,

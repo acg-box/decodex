@@ -12,7 +12,7 @@ use crate::{
 		suggestions,
 	},
 	motion,
-	settings::{self, Client, Request, appearance, connections, reasoning},
+	settings::{self, Client, Request, appearance, connections},
 };
 use decodex_protocol::{
 	AgentActionDto, AgentClient, AgentCommandResponse, AgentContextFeature,
@@ -97,14 +97,11 @@ pub(super) fn panel(client: Client) -> View {
 	settings::column()
 		.child(settings::group(
 			"Conversations",
-			prelude::view()
-				.child(settings::row(
-					"Default permissions",
-					"Choose what Codex can do without asking in new chats.",
-					permission_picker(),
-				))
-				.child(speed(client))
-				.child(reasoning::preferences(client)),
+			settings::row(
+				"Default permissions",
+				"Choose what Codex can do without asking in new chats.",
+				permission_picker(),
+			),
 		))
 		.child(settings::group(
 			"Assistant",
@@ -201,53 +198,7 @@ pub(super) fn manage(client: Client, agent: &str, command: AssistantCommand) {
 	}
 }
 
-fn permission_picker() -> AnyElement {
-	let open = prelude::signal(false);
-	let label = || format!("Default permissions ({})", creation_defaults::permissions().label());
-	let trigger = appearance::trigger(label, open)
-		.w(|| prelude::px(174. * prelude::font_scale().max(1.)))
-		.child(prelude::view().flex_1().child(prelude::dynamic(|| {
-			settings::body(creation_defaults::permissions().label()).number_of_lines(1)
-		})))
-		.child(crate::icon("chevron-down", 10., super::muted));
-
-	super::choices(open, trigger, 350.)
-		.accessibility_label(move || Some(SharedString::from(label())))
-		.items(PermissionMode::ALL.map(|p| SelectItem::new(p.label(), p.label())).to_vec())
-		.value(|| SelectValue::from(creation_defaults::permissions().label()))
-		.render_item(move |entry: &SelectEntry| {
-			let value = PermissionMode::ALL[entry.index as usize];
-
-			prelude::view()
-				.gap(prelude::px(2.))
-				.py(prelude::px(6.))
-				.px(prelude::px(8.))
-				.child(
-					prelude::view()
-						.flex_row()
-						.items_center()
-						.child(settings::body(value.label()).flex_1())
-						.child(prelude::when(
-							move || creation_defaults::permissions() == value,
-							|| crate::icon("confirm", 12., super::accent),
-						)),
-				)
-				.child(settings::note(value.description()))
-		})
-		.on_change(move |choice: &Option<SharedString>| {
-			// A closed select also receives typeahead. Never change permissions from a stray key.
-			if open.get_untracked()
-				&& let Some(value) =
-					PermissionMode::ALL.into_iter().find(|p| Some(p.label()) == choice.as_deref())
-				&& value != creation_defaults::permissions()
-			{
-				creation_defaults::save_permission(value);
-			}
-		})
-		.into_element()
-}
-
-fn speed(client: Client) -> AnyElement {
+pub(super) fn speed(client: Client) -> AnyElement {
 	let request = Request::new();
 	let local = settings::isolated();
 
@@ -310,6 +261,52 @@ fn speed(client: Client) -> AnyElement {
 			.child(settings::row("Default speed", help, choices))
 			.child(request.feedback())
 	})
+}
+
+fn permission_picker() -> AnyElement {
+	let open = prelude::signal(false);
+	let label = || format!("Default permissions ({})", creation_defaults::permissions().label());
+	let trigger = appearance::trigger(label, open)
+		.w(|| prelude::px(174. * prelude::font_scale().max(1.)))
+		.child(prelude::view().flex_1().child(prelude::dynamic(|| {
+			settings::body(creation_defaults::permissions().label()).number_of_lines(1)
+		})))
+		.child(crate::icon("chevron-down", 10., super::muted));
+
+	super::choices(open, trigger, 350.)
+		.accessibility_label(move || Some(SharedString::from(label())))
+		.items(PermissionMode::ALL.map(|p| SelectItem::new(p.label(), p.label())).to_vec())
+		.value(|| SelectValue::from(creation_defaults::permissions().label()))
+		.render_item(move |entry: &SelectEntry| {
+			let value = PermissionMode::ALL[entry.index as usize];
+
+			prelude::view()
+				.gap(prelude::px(2.))
+				.py(prelude::px(6.))
+				.px(prelude::px(8.))
+				.child(
+					prelude::view()
+						.flex_row()
+						.items_center()
+						.child(settings::body(value.label()).flex_1())
+						.child(prelude::when(
+							move || creation_defaults::permissions() == value,
+							|| crate::icon("confirm", 12., super::accent),
+						)),
+				)
+				.child(settings::note(value.description()))
+		})
+		.on_change(move |choice: &Option<SharedString>| {
+			// A closed select also receives typeahead. Never change permissions from a stray key.
+			if open.get_untracked()
+				&& let Some(value) =
+					PermissionMode::ALL.into_iter().find(|p| Some(p.label()) == choice.as_deref())
+				&& value != creation_defaults::permissions()
+			{
+				creation_defaults::save_permission(value);
+			}
+		})
+		.into_element()
 }
 
 fn speed_name(tier: AssistantSpeedTier) -> &'static str {

@@ -16,6 +16,21 @@ pub struct AssistantSettings {
 	pub renew_after_turns: u32,
 	/// Optional existing RAGFlow instance. No installation is implied.
 	pub ragflow: Option<RagflowConnection>,
+	/// Overrides for new, approved Grok contributions. Omit to follow Grok Build.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub grok: Option<GrokSelection>,
+}
+
+/// Model and optional native settings for one Grok model.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrokSelection {
+	/// First-party model ID from the installed provider.
+	pub model: String,
+	/// Native reasoning effort ID, or the provider default.
+	pub effort: Option<String>,
+	/// Native speed ID, or the provider default.
+	pub speed: Option<String>,
 }
 
 /// Explicit scopes and a private component credential reference.

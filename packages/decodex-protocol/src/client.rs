@@ -44,18 +44,18 @@ use crate::{
 	CodexAuthProjectionResult, CommandEnvelope, CommandError, CommandOutcome, CommandPayload,
 	CommandResultEnvelope, ConversationMatches, ConversationSearchOptions, CorrelationId,
 	DeferredCodexAccountSwitchDto, DictationRequest, DictationStatus, DoctorReport, EntityId,
-	EntityRevision, IdempotencyKey, InitialModelCatalogRequest, InitialModelCatalogResult,
-	ItemContextRequest, ItemContextResult, MAX_AGENT_APP_UI_BYTES, MAX_AGENT_APP_UI_RECEIPT_BYTES,
-	MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS, MAX_SCHEDULED_FOLLOWUP_OCCURRENCES,
-	MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus, NativeAgentsResult, NativeBoardPage,
-	NativeThreadCandidate, NativeThreadPage, PrivateReviewDetailsResult, PromptDraft,
-	PromptEditStatus, PromptForkResult, PromptInputSendIdentity, PromptInputSendStatus,
-	PromptInputUpload, PromptInputUploadStatus, ProtocolVersion, QueryEnvelope, QueryId,
-	QueryPayload, QueryResultPayload, ReceiptDisposition, Refusal, RefusalEnvelope,
-	ResetCardDescriptorDto, ResetCardInventoryResult, ResetCardOperationResult,
-	ResourceOwnersRequest, ResourceOwnersResult, ResultPayload, RetainedSessionConfig,
-	RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest, TRANSCRIPT_CHUNK_BYTES,
-	TaskRecapStatus, WireText, WorkDetailResult,
+	EntityRevision, GrokCatalog, GrokQuota, IdempotencyKey, InitialModelCatalogRequest,
+	InitialModelCatalogResult, ItemContextRequest, ItemContextResult, MAX_AGENT_APP_UI_BYTES,
+	MAX_AGENT_APP_UI_RECEIPT_BYTES, MAX_AGENT_MEDIA_BYTES, MAX_AUTOMATION_HISTORY_RUNS,
+	MAX_SCHEDULED_FOLLOWUP_OCCURRENCES, MAX_TRANSCRIPT_BYTES, McpLoginRequest, McpLoginStatus,
+	NativeAgentsResult, NativeBoardPage, NativeThreadCandidate, NativeThreadPage,
+	PrivateReviewDetailsResult, PromptDraft, PromptEditStatus, PromptForkResult,
+	PromptInputSendIdentity, PromptInputSendStatus, PromptInputUpload, PromptInputUploadStatus,
+	ProtocolVersion, QueryEnvelope, QueryId, QueryPayload, QueryResultPayload, ReceiptDisposition,
+	Refusal, RefusalEnvelope, ResetCardDescriptorDto, ResetCardInventoryResult,
+	ResetCardOperationResult, ResourceOwnersRequest, ResourceOwnersResult, ResultPayload,
+	RetainedSessionConfig, RetainedSessionFailure, ServerId, ServerMessage, Sha256Digest,
+	TRANSCRIPT_CHUNK_BYTES, TaskRecapStatus, WireText, WorkDetailResult,
 	local_transport::{LocalTransportAuthority, LocalTransportRefusal, LocalTransportStream},
 	work::{RetainedMethod, WorkMap, WorkMapQuery, WorkPage, WorkPortfolio, WorkQuery},
 };
@@ -2755,30 +2755,72 @@ impl AgentClient {
 		}
 	}
 
+	async fn catalog_query(
+		&self,
+		name: &'static str,
+		payload: QueryPayload,
+	) -> Result<QueryResultPayload, ClientFailure> {
+		self.transport.require_local_profile()?;
+
+		let timeout = if matches!(payload, QueryPayload::ExchangeGrokAccount { sign_in: true }) {
+			Duration::from_secs(15 * 60) + NATIVE_CATALOG_TIMEOUT
+		} else {
+			NATIVE_CATALOG_TIMEOUT
+		};
+		let transport = ResetCardClient { profile: self.transport.profile.clone(), timeout };
+		let completed = time::timeout(transport.timeout, transport.query_inner(name, payload))
+			.await
+			.map_err(|_| ClientFailure::ProtocolTimeout)??;
+
+		close_one_shot_socket(completed.socket).await;
+
+		Ok(completed.value)
+	}
+
+	/// Read the Grok Build model catalog without checking subscription usage.
+	pub async fn grok_catalog(&self) -> Result<Result<Option<GrokCatalog>, String>, ClientFailure> {
+		match self.catalog_query("grok-catalog", QueryPayload::GetGrokCatalog).await? {
+			QueryResultPayload::GrokCatalog(result) => Ok(result),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
+	/// Read the subscription without starting a model request.
+	pub async fn grok_quota(&self) -> Result<Result<Option<GrokQuota>, String>, ClientFailure> {
+		self.grok_account(false).await
+	}
+
+	/// Let Grok Build handle sign-in. Keep an existing login.
+	pub async fn sign_in_to_grok(
+		&self,
+	) -> Result<Result<Option<GrokQuota>, String>, ClientFailure> {
+		self.grok_account(true).await
+	}
+
+	async fn grok_account(
+		&self,
+		sign_in: bool,
+	) -> Result<Result<Option<GrokQuota>, String>, ClientFailure> {
+		let payload = QueryPayload::ExchangeGrokAccount { sign_in };
+
+		match self.catalog_query("grok-account", payload).await? {
+			QueryResultPayload::GrokQuota(result) => Ok(result),
+			_ => Err(ClientFailure::ProtocolMalformed),
+		}
+	}
+
 	/// Read native capabilities without starting a model turn.
 	pub async fn initial_model_catalog(
 		&self,
 		request: InitialModelCatalogRequest,
 	) -> Result<InitialModelCatalogResult, ClientFailure> {
-		self.transport.require_local_profile()?;
-
-		let transport = ResetCardClient {
-			profile: self.transport.profile.clone(),
-			timeout: NATIVE_CATALOG_TIMEOUT,
-		};
-		let completed = time::timeout(
-			transport.timeout,
-			transport.query_inner(
+		match self
+			.catalog_query(
 				"initial-model-catalog",
 				QueryPayload::GetInitialModelCatalog { request },
-			),
-		)
-		.await
-		.map_err(|_| ClientFailure::ProtocolTimeout)??;
-
-		close_one_shot_socket(completed.socket).await;
-
-		match completed.value {
+			)
+			.await?
+		{
 			QueryResultPayload::InitialModelCatalog(result) => Ok(result),
 			_ => Err(ClientFailure::ProtocolMalformed),
 		}
