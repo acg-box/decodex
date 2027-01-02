@@ -5,7 +5,7 @@ description: "Service ownership, fixed Codex components, shared acquisition and 
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -181,6 +181,10 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-0459cac06ba03e8f53d6dfac
     resource: repo://packages/decodex-runtime/src/agent/global_guardian.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
   - id: openwiki-source-04b97d5dba0e5fdfd028ddee
     resource: repo://packages/decodex-runtime/src/agent/guardian_details.rs
   - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
@@ -237,7 +241,7 @@ sources:
     resource: repo://scripts/macos/test_decodex_app_stage.sh
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
 ---
 
 # Runtime Architecture
@@ -273,7 +277,7 @@ The GUI installer links the user CLI to the bundled helper. The standalone servi
 
 ## Native runtime and coordination
 
-Codex app-server owns provider threads and execution. Decodex adds durable work relationships and protocol projections. Agent shares a retained account-bound process across its related work; ordinary conversation sessions keep their own runtime/account bindings. Native child approvals resolve through verified ancestry. Account routing, subscription usage, Reset Card redemption, and weekly activation stay service-owned. Ordinary chat omits Decodex developer instructions. The personal Assistant and Work assignments have their own coordination context.
+Codex App Server owns Codex threads and execution. The [Assistant can delegate a public X search](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts) to a separate Grok Build session. ACP connects only that session. Decodex adds durable work relationships and protocol projections. Agent shares a retained account-bound process across its related work. Ordinary conversation sessions keep their own runtime/account bindings. Native child approvals resolve through verified ancestry. Account routing, subscription usage, Reset Card redemption, and weekly activation stay service-owned. Ordinary chat omits Decodex developer instructions. The personal Assistant and Work assignments have their own coordination context.
 
 Decodex resolves child requests through the verified native parent chain. The integration does not maintain a second child-admission lifecycle.
 

@@ -6,7 +6,7 @@ tags: ["codex", "maintenance", "automation"]
 openwiki_generated: true
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -44,6 +44,8 @@ sources:
     resource: repo://packages/decodex-codex/src/app_server_client/context_preferences.rs
   - id: openwiki-source-daf7edf6f82b3a3e5e95fab1
     resource: repo://packages/decodex-database/src/agent/archive.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
   - id: openwiki-source-902f6eae15f09da01e66b067
     resource: repo://packages/decodex-runtime/src/account_launch/agent_process_native_recap_socket_tests.rs
   - id: openwiki-source-7891c17fd7b234c92fd39057

@@ -5,7 +5,7 @@ title: "Approvals and native request ownership"
 description: "Complete request evidence, native child ownership, Guardian observations and explicit decisions."
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -19,6 +19,8 @@ sources:
     resource: repo://apps/decodex-client/src/requests.rs
   - id: openwiki-source-c4be380216954ee5555c7ba3
     resource: repo://apps/decodex-client/src/requests/approvals.rs
+  - id: openwiki-source-a36a5dec1722b98088801a8a
+    resource: repo://apps/decodex-client/src/requests/forms.rs
   - id: openwiki-source-e3755e6113e0bf0d940de34a
     resource: repo://apps/decodex-client/src/requests/tests.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
@@ -49,7 +51,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/native_settings.rs
   - id: openwiki-source-0bb19c6e2188edbd42bcf944
     resource: repo://packages/decodex-runtime/src/agent/native_subagents.rs
-generated: { by: "codex", at: "2026-12-28T07:29:16.868Z" }
+generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
 ---
 
 # Approvals and native request ownership
@@ -67,6 +69,8 @@ Native child requests resolve through verified thread-spawn ancestry to the loca
 A pending command, permission request or question uses the input area of its conversation. It keeps the user's message draft. These native requests take priority over a task question selected from Notifications or Overview. Saving a task answer cannot approve a command. Check the reason and open **Command** to inspect or copy the exact command. Keep the decision buttons in reach while the command scrolls. Use the decisions that Codex offers for that request.
 
 A local command can start collapsed if it has one short reason and a choice to allow it once. Open the details first for terminal input, a remote environment, extra permissions, a network approval or unfamiliar decisions. An empty or multiline reason also opens the details. The reason describes the request. It does not change the command or prove that it is safe.
+
+For a [public X search](../decisions/assistant-lifecycle.md#ask-grok-to-search-public-x-posts), review the text and the Ultra usage notice in the composer. **Send to Grok** answers the required MCP field in one step. **Cancel** declines this request. The shortcut applies only to the matching Decodex form.
 
 When the request leaves the pending list, clear its details even if the same turn continues. Ignore a late response for that request. This keeps old controls out of the next decision.
 

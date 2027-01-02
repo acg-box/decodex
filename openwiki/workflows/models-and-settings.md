@@ -5,7 +5,7 @@ description: "Native model, Goal and search settings, source-bound writes and me
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -165,6 +165,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/assistant.rs
   - id: openwiki-source-92e8cf8eace18b82cd2a9f4f
     resource: repo://packages/decodex-runtime/src/agent/image_generation.rs
+  - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
+    resource: repo://packages/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-27d68226c8a805dd08e87d34
     resource: repo://packages/decodex-runtime/src/agent/tests/native_agent_wake.rs
   - id: openwiki-source-e11acbcf82a1b8651941e4e3

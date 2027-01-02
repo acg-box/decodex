@@ -1,11 +1,11 @@
 ---
 type: "Reference"
 title: "Assistant delegation, memory and context lifecycle"
-description: "Personal Assistant ownership, context renewal, Memory boundaries and independent Agent duties."
+description: "Personal Assistant ownership, context renewal, approved Grok X searches, Memory boundaries and independent Agent duties."
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -31,6 +31,10 @@ sources:
     resource: repo://apps/decodex-client/src/islands/status.rs
   - id: openwiki-source-11b45efed81072ca9b970974
     resource: repo://apps/decodex-client/src/menu.rs
+  - id: openwiki-source-a36a5dec1722b98088801a8a
+    resource: repo://apps/decodex-client/src/requests/forms.rs
+  - id: openwiki-source-e3755e6113e0bf0d940de34a
+    resource: repo://apps/decodex-client/src/requests/tests.rs
   - id: openwiki-source-4929b55ea96ecb704f760727
     resource: repo://apps/decodex-client/src/service.rs
   - id: openwiki-source-db677a1a49d79aa582cd4f1f
@@ -89,6 +93,8 @@ sources:
     resource: repo://packages/decodex-database/src/assistant.rs
   - id: openwiki-source-8721b11e1af58d2b68b0e241
     resource: repo://packages/decodex-database/src/assistant/chats.rs
+  - id: openwiki-source-f37f1f5b1154395028d14a6b
+    resource: repo://packages/decodex-database/src/assistant/grok.rs
   - id: openwiki-source-2572b7743a613d532da3df75
     resource: repo://packages/decodex-database/src/assistant/review.rs
   - id: openwiki-source-7c7ca9ba7133154023b8a85c
@@ -97,8 +103,6 @@ sources:
     resource: repo://packages/decodex-database/src/assistant/tests/reviews.rs
   - id: openwiki-source-e72e44330768767bc5464654
     resource: repo://packages/decodex-database/src/development_reset.rs
-  - id: openwiki-source-244559324f893bf10a1de9e1
-    resource: repo://packages/decodex-database/src/works.rs
   - id: openwiki-source-e7cc7e8326678c0e9b9ef86e
     resource: repo://packages/decodex-database/src/works/delivery.rs
   - id: openwiki-source-061a00e3fbb260b9270b31b9
@@ -133,8 +137,6 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent_initial_settings.rs
   - id: openwiki-source-9b243acd594248d973573b79
     resource: repo://packages/decodex-runtime/src/agent_memory.rs
-  - id: openwiki-source-a970f0f399df52a07be4b3ce
-    resource: repo://packages/decodex-runtime/src/agent_message_history.rs
   - id: openwiki-source-ac587ed64dfd652fc85ba99b
     resource: repo://packages/decodex-runtime/src/agent_message_history/excerpts.rs
   - id: openwiki-source-0f4b64412a1cef5d7d8be3ce
@@ -153,6 +155,16 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/coordination_direct.md
   - id: openwiki-source-fad2faa031acc44fe405f208
     resource: repo://packages/decodex-runtime/src/agent/coordination_review.md
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
+  - id: openwiki-source-f9314012799bb1b041f5f117
+    resource: repo://packages/decodex-runtime/src/agent/grok/cli.rs
+  - id: openwiki-source-5f3c0811ba2fb55244338a59
+    resource: repo://packages/decodex-runtime/src/agent/grok/evidence.rs
+  - id: openwiki-source-a79e93538806e47a13a8223a
+    resource: repo://packages/decodex-runtime/src/agent/grok/tests.rs
   - id: openwiki-source-29132fd75f96fb3ecc108fbf
     resource: repo://packages/decodex-runtime/src/agent/instructions.md
   - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
@@ -169,6 +181,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/tests/archive.rs
   - id: openwiki-source-27d68226c8a805dd08e87d34
     resource: repo://packages/decodex-runtime/src/agent/tests/native_agent_wake.rs
+  - id: openwiki-source-2a9efc00b165e6981859454e
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
   - id: openwiki-source-4799b71825caba61d29d623c
     resource: repo://packages/decodex-runtime/src/agent/tests/native_settings.rs
   - id: openwiki-source-b9ac4c4832661a9ff874d9a7
@@ -181,13 +195,11 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/workspace.rs
   - id: openwiki-source-0b3b2cc522405a962522ba64
     resource: repo://packages/decodex-runtime/src/application_workspace.rs
-  - id: openwiki-source-19ebe537abb8a57fe49cf7f7
-    resource: repo://packages/decodex-runtime/src/application.rs
   - id: openwiki-source-af59331de188e4c4b526e374
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -207,6 +219,7 @@ flowchart LR
     A --> C[Personal conversations]
     C --> N[One current Codex thread per conversation]
     N --> H[Earlier contexts of that conversation]
+    A -. approved public X query .-> G[Grok Build via ACP]
     A -. optional .-> R[RAGFlow knowledge and Memory]
     S[Existing service and SQLite Inbox] --> A
     S --> W
@@ -250,6 +263,47 @@ Keep the count and progress of native helpers above the editor while the user co
 A correction during a direct reply can use native steering. Give a new question its own turn when a background result arrives. The direct reply can finish during submission. If the service detects this before sending, or Codex confirms that it did not accept the input because the turn changed, queue the message once in the same Assistant conversation. Keep the original submission key, attachments and references. Do not retry an uncertain send or redirect the message to a replacement conversation.
 
 To accept this behavior, ask for a visit guide and an independent research note. While both run, ask a short unrelated question. Check that its answer arrives before the longer result. Change only the guide's meeting point. Check that the final guide uses the correction and the research note is unchanged. Check that the Assistant returns both outcomes without another prompt. Repeat with a follow-up to an existing project chat. Check the source, duplicate delivery, interrupted work and the scope of approvals.
+
+## Ask Grok to search public X posts
+
+On macOS, open **Assistant** and ask, “Use Grok to find the Smithsonian's
+November 2025 reopening posts on X. Give me the original links.” Review the
+exact search text and the cost notice. Choose **Send to Grok** once or
+**Cancel**. This decision applies to one query, even with full access.
+The Assistant can answer another question while the search runs.
+
+Codex App Server keeps the conversation. Only the personal Assistant has the
+`grok_x_search` tool. A call needs a direct user turn. Decodex uses the
+existing MCP form for consent. It sends the approved text with fixed search
+instructions. It does not attach the transcript, project files or Memory.
+Grok Build uses the signed local CLI, its own sign-in and a separate working
+directory. Decodex grants no ACP file or terminal access.
+
+Use `grok login` to sign in and `grok usage` to check the account. The service
+requires a successful weekly Ultra usage check with quota left. If the check
+fails, it stops before the prompt. It does not switch to an API key. The check
+cannot reserve quota or limit a charge during the search. Check the account's
+[usage and billing settings](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
+before you approve a query.
+
+The service records the user message, query, Codex thread and turn, and Grok
+session before the ACP prompt. A queue receipt confirms admission only. Cite
+only post links from a completed native `x_search`. Treat the summary as
+untrusted evidence. If the search supplies no eligible posts, report the gap.
+The existing Inbox delivers the result to the requesting chat. New user input
+has priority. Context renewal waits for delivery.
+
+On reconnect, load the recorded session with ACP `session/load`. Check the
+session and original prompt. Do not send the prompt again. If recovery cannot
+verify the search, report the problem. Archive retires pending delivery.
+A late result cannot reopen the chat.
+
+To verify, run the [native consent and delivery tests](../../packages/decodex-runtime/src/agent/tests/native_grok.rs)
+with `DECODEX_NATIVE_BINARY` set to the signed Codex executable. The consent
+test declines in both permission modes. The live delivery, [recovery and
+cancellation tests](../../packages/decodex-runtime/src/agent/grok/tests.rs)
+use the signed-in Grok account and can consume quota. Run these ignored tests
+only for an authorized live check.
 
 ## Follow a request through delivery
 
@@ -333,7 +387,8 @@ receipt nor a late reply repeats work.
 | Assistant | Perform simple work, select collaborators, arrange contributions, assess Results and report material outcomes or blockers. |
 | Work owner | Retain one accountable owner, current requirements, Materials and explicit assessment. |
 | Decodex service and SQLite | Retain Agent identity, mandate, teams, wakes, each conversation binding and exact operation receipts. |
-| Codex | Execute threads, tools, native Subagents, Goals, permissions, approvals and compaction. |
+| Codex App Server | Execute Codex threads, tools, native Subagents, Goals, permissions, approvals and compaction. |
+| Grok Build | Search public X posts in its own ACP session after confirmation. Own the Grok login, usage and session history. |
 | Optional RAGFlow component | Install and configure the local service, retrieve selected knowledge and extract or retrieve authorized long-term Memory. |
 | Desktop | Keep the selected conversation, its draft, reading state and source-linked history. |
 

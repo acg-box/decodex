@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -175,6 +175,8 @@ sources:
     resource: repo://packages/decodex-database/src/agent/tests/async_turn_end.rs
   - id: openwiki-source-1ab492a90a43cf5ea48d5ea8
     resource: repo://packages/decodex-database/src/agent/tests/input_retry.rs
+  - id: openwiki-source-f481660441a21bcc4441f1b8
+    resource: repo://packages/decodex-database/src/assistant.rs
   - id: openwiki-source-244559324f893bf10a1de9e1
     resource: repo://packages/decodex-database/src/works.rs
   - id: openwiki-source-a9bbd2a303960f2c3b381540

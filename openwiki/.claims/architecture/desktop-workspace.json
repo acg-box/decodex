@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:71123a9a5fa70ed1a8a862714ede2eeb8737a46be2b2b97bbf62dfcd3178f23e",
+  "pageVersion": "sha256:d9c8a5162c83cfd2736f84772420733ef85c69528a17365ca6afe8cacce509b6",
   "claims": [
     {
       "id": "claim_41c9eba720934771bd6b671a7aeb8b6e",
@@ -1363,7 +1363,7 @@
       "statement": "The client uses NSH file dialogs for project and working folders, goal imports and transcript export. The composer uses an AppKit open panel on the NSH window for mixed file and folder selection.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L50-L52",
+          "resource": "repo://Cargo.toml#L51-L53",
           "version": "repo-lines-v1:sha256:ae1b18c745544e78f4fd2df6143f25029aa6cdd7be4e8050afe0adb016a0598c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ZlYTliYTg1NjIyNGE4YmQwNjk0NGI1NTU4ZWQ3MTk0NTRjMzY1MGRjODA5NDVlYTc2YTdiYzVhNjlkZmJjZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzkzY2MzZWE4N2Y3Njk1Y2ZmOTk5ZDgxZWY0MDA0YmQzYWQyODRhNzZkYjk2OTM3Y2MxYWI1YmQzY2FjODJjNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjdhYzhlNWI3YjM3MDQwYmUxYzE2NTA5MmVkOWY5YWNmZDhiNGU5YWNmYzU0ODJmYTcwODFlNTY5Y2Q5ZmIzNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3NDk4NGM1YjU2ODQyZDMzNWY3MGQ5M2JjODU5ZGQ2ZGYxYzgyYTJhMmRkZTY4M2ZhOWNhMzM3NmM5NDI3OCJ9"
         },
         {
@@ -1537,7 +1537,7 @@
       "statement": "On macOS the workspace uses Crossbeam Select for the NSH channel's blocking and deadline waits while preserving its native display clock.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L96-L104",
+          "resource": "repo://Cargo.toml#L98-L106",
           "version": "repo-lines-v1:sha256:afea203a2d2fe00582b7451a616c7f4d66f7144fc676acd5534aa8f0dcdf5efd:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmI2MmExODVhZTk0MGEyYWJmNDc0MjM0ZDU1MmJlMTI3MmU3M2I5ZmJmOGQyMWM5N2JmNmRkNGEyNWM0YjE1OCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA2NzQzYjYyZWMyZThiNzczOTI0ZTI2ZDYzZDlmYTNkNWYwMTMwN2NhZGVlY2E0OTA4Y2IwY2VhYTc5OTUxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQwODNkN2NkMjFlZjg0Y2VhNDgyODlmMzI1ODA0MWI0MWE5NTdkMWM5Nzk1N2Q3YmJiM2NhZDVhMzg5MGZjZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
@@ -1773,8 +1773,8 @@
       "statement": "The bell counts visible notifications. The trash button clears these reminders and leaves pending items open. The pending link retains its total and explains items without reminders below the page limit.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1307-L1397",
-          "version": "repo-lines-v1:sha256:1fc2c49e97c8121fbdff4d949f0b0f3acf22b3f464cd602ae5699e48197a8dfe:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmYjEwNTY2MDJhYzEzZWY5YzlkNzU5YWIwZmIyNmMwNWJhZDYyNmUzOTY5M2ZjODliMGJmMDNkZTU2YjBlMTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEzNTM0ZjJjMmUwMmJhNGVlYmE5M2NlZTY2MjU4NzExODIyMGE4MzJhNTNmZjYxOGRjZTE5ODQ2MDQzNWQ4ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwODJhZmMzZTFkMmY0ODY0MDA4MDZhZTVlMDQ4ZGQ2YTY5NDRiOGQ5MDExODI4NmUwYTg3MzllMjYzYjIzNDkifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L1312-L1403",
+          "version": "repo-lines-v1:sha256:b0c519bc42c32ec6bcfdc631191697f2ebb81c205a29daa0c26d4d43cc8e579f:eyJzZWxlY3RlZExpbmVDb3VudCI6OTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzNWI0ZmQ2YjE3MDRhMzdhYzRiYjQxNGNhM2ZmN2Y1MTEwNmFiYTVlMDE4NTdlOTM2ZGI0MzlmZTA4NzY0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEzNTM0ZjJjMmUwMmJhNGVlYmE5M2NlZTY2MjU4NzExODIyMGE4MzJhNTNmZjYxOGRjZTE5ODQ2MDQzNWQ4ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkZWM1NzRkOWUwMzAzZGE2NzgxOGQ5MzFmM2NlMzhkOTU4ZjA3NzBkY2I0NTJjNDFhYjBkMGM0YWRhY2Q5MDMifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/islands/status.rs#L170-L262",
@@ -1801,8 +1801,8 @@
           "version": "repo-lines-v1:sha256:ebc348a862497a7f5990ce3f41600c8e8b1195c6cfba402fe49b9c07b271e253:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyMGRmNzQ0OGMzMWJhOGNkYTczNzU1YjM1YWJjYjA0YTcwMjJjYTRhM2FhYzczMjc0NDVjZGM1NzZjMWYwNmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMzViNWRiZDAwYTQ1MTA3NWRjODdiYWY2MTExNGVjMTA3ZjA5MjRiNjhiY2ZlY2Y4OGJkZWRkNjFlY2RjZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg3MDg5MTA5MjZiNjZkMDdjOTZiNzg1ZTM3MWNjNGFlMTU4NzhhYThlMWZhZmU4NmQ1ZDkzZjc4YWJjNTUyODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/islands/status.rs#L823-L842",
-          "version": "repo-lines-v1:sha256:408a003c44a6e5e9e257f32e3d2b22f75519cb4507c0e75557d320adb6f24f60:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmN2NkYjkxMjk2YzM5YTQzOGFkNzgzNzlmOWJkYzNhMTZjZWYyMGU4NjE1MTdhYzY2MWM1ZTMzNzI1Yzg0OTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5NGZjOGEyODAyYWFkMjcyMTY3MmRkNDkyYjcxOTliNTA1MDRiYmI4OTk0ZjMzY2MwYWQ2OGRiZTNlNDZjNTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
+          "resource": "repo://apps/decodex-client/src/islands/status.rs#L823-L847",
+          "version": "repo-lines-v1:sha256:faf7663999a18687debe84894b567abe4bb317c4fbe07f5048816c21b8cf7c63:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3NjFkMzkxMDBhYTJiMTVmNDc5ZjcxNzZhZjI4ZmQ4NzFiMGM1YjYxN2U2MDRkMTBmNGVlY2RjMzMxNmEzNDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlMThiYThmOTIxZThjZTQ1ZjQ4YmIzNzE3MmIzMTcwNjExZGYwM2VjM2VjNDU3MTU5MGI5MGNlMTQ1MWEwMDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyZjJmZjVmZWVjNjBmNTg3YzhmYWU0ZTg3ZjgwOWE2NjFjZmZlZDZiNDdhYWU1ZjZkNmEyNjUzYWE4OTUyZWYifQ"
         },
         {
           "resource": "repo://apps/decodex-client/src/islands/status/delivery.rs#L113-L150",
@@ -1931,11 +1931,11 @@
       "statement": "The macOS desktop uses the Native Shell 0.12 reopen handler to show the workspace. The transparent account popup suppresses its own shadow and retains the card shadows.",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L2402-L2406",
+          "resource": "repo://Cargo.lock#L2656-L2660",
           "version": "repo-lines-v1:sha256:cb9db04d5cafe505e68bac3c41a200a8caf80a70075caa2fed5d371ede362630:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTI4MGVjNTM3MDczZGQyMDk1ZjJkYzEzMGYxN2I0MDM3ZWJmZjg5MWExNzdmNWEyNzZmMDEzMTBkMzFmZmUwNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTA0MDMxMmVhNGI2NTkzNDQ1NmFmZDE4NDBjZGI1M2ZhNmYyMTJjZDFjMWI5Y2NjYzgzMTdmNjQ1Y2RjNjQxYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTIwNWQyY2UwYmI1ZjAyMTQzMDRhMjMwMGFkNjUwY2QwNWI1OWFhODg0MGExYmI4MTQ4MjA4YzdhODEzZWY3ZCJ9"
         },
         {
-          "resource": "repo://Cargo.toml#L50-L52",
+          "resource": "repo://Cargo.toml#L51-L53",
           "version": "repo-lines-v1:sha256:ae1b18c745544e78f4fd2df6143f25029aa6cdd7be4e8050afe0adb016a0598c:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiN2ZlYTliYTg1NjIyNGE4YmQwNjk0NGI1NTU4ZWQ3MTk0NTRjMzY1MGRjODA5NDVlYTc2YTdiYzVhNjlkZmJjZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzkzY2MzZWE4N2Y3Njk1Y2ZmOTk5ZDgxZWY0MDA0YmQzYWQyODRhNzZkYjk2OTM3Y2MxYWI1YmQzY2FjODJjNCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjdhYzhlNWI3YjM3MDQwYmUxYzE2NTA5MmVkOWY5YWNmZDhiNGU5YWNmYzU0ODJmYTcwODFlNTY5Y2Q5ZmIzNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmY3NDk4NGM1YjU2ODQyZDMzNWY3MGQ5M2JjODU5ZGQ2ZGYxYzgyYTJhMmRkZTY4M2ZhOWNhMzM3NmM5NDI3OCJ9"
         },
         {
@@ -2245,11 +2245,11 @@
       "statement": "The Crossbeam Git source shares one exact registry version of crossbeam-utils because Cargo cannot select a patch from multiple matching versions.",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L699-L702",
+          "resource": "repo://Cargo.lock#L761-L764",
           "version": "repo-lines-v1:sha256:79a507c004f29522b2bc5c7c3b459c661a7748be36d28858ea1668cf41ea68a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjE1M2E1MGIxMzFjOGMzMzc2NmY5YTY2NTg2MTBlNjhhZjU1Mzk5ZjhjNmI2OTgxOGYxYjYyY2NkMGE3ZDgwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDQ0ZTIwOTY3M2U5M2FiNWI5OGU0YWQ1MTY4MWNmYTJlODhkZTIzNjE0YTFhZTNhNDM0NWRkNzJmNmQ2YTRiMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWY0MzIyYTI1Yzc3ZGEwM2E4ZmZlZTgyYmU4NmQ1OTA2ZjRkM2U4NzQ5ZjQ2ZmY0YzY0MDc3YTY0MTkxZTYxMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmI3YWUwYjE1N2ViYzU5Njk1Yjc3ZGNmYjNkZDQ1YjcyNDlhMDdlYmQwODEwOGZmMDUzZDgwNTY3ZGEzYWE3YyJ9"
         },
         {
-          "resource": "repo://Cargo.toml#L101-L104",
+          "resource": "repo://Cargo.toml#L103-L106",
           "version": "repo-lines-v1:sha256:d1ff5540f43b814875511cde8e23c604398ae558a829f805a5793e5462ab0e92:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGNkYmE5OTEzZGMzZjUyODNjYzE0MjU3MGQ3MzRhMDkwYzhlNjcwMjFhM2ExZDEyZjBkNjhhYzk2Yjk1YWVmZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODA2NzQzYjYyZWMyZThiNzczOTI0ZTI2ZDYzZDlmYTNkNWYwMTMwN2NhZGVlY2E0OTA4Y2IwY2VhYTc5OTUxOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2UzZmU1YThhNzJkMzVkNGQyNDc1MGM3MDg5OWY3OTRkNTVhM2ZkNzVhZWFkMzRlYjM0N2JjNjNjOTBhZjA0YiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
@@ -2257,6 +2257,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-01T19:18:25.562Z"
+    "at": "2027-01-02T04:29:40.265Z"
   }
 }

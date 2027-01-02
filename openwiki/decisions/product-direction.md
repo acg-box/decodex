@@ -5,7 +5,7 @@ description: "The Mac client, direct Codex execution, external Agent delegation 
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture, acp, grok]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T02:38:09.396Z
+    at: 2027-01-02T04:29:40.265Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -121,10 +121,16 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent.rs
   - id: openwiki-source-1980c27cade944e9e6241eea
     resource: repo://packages/decodex-runtime/src/agent/assistant.rs
+  - id: openwiki-source-29f4cda1fb00d446787d29b4
+    resource: repo://packages/decodex-runtime/src/agent/grok.rs
+  - id: openwiki-source-bdfe890816e2b13b8abd9ba5
+    resource: repo://packages/decodex-runtime/src/agent/grok/acp.rs
   - id: openwiki-source-1c3e78f5cdba8ad344e3d4da
     resource: repo://packages/decodex-runtime/src/agent/managed_tools.rs
   - id: openwiki-source-251e2de628f20c70aed37527
     resource: repo://packages/decodex-runtime/src/agent/tests/native_goal_recovery.rs
+  - id: openwiki-source-2a9efc00b165e6981859454e
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
   - id: openwiki-source-50cd04e75e6f27447f404279
     resource: repo://packages/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-f3a862f75e057947c429664e
@@ -147,7 +153,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/work_portfolio.rs
   - id: openwiki-source-7faaeeb00336bbb1dab06dfd
     resource: repo://scripts/vnext/prepare_work_store.py
-generated: { by: "codex", at: "2027-01-02T02:38:09.396Z" }
+generated: { by: "codex", at: "2027-01-02T04:29:40.265Z" }
 ---
 
 # Product direction, client architecture and feedback across iterations
@@ -176,13 +182,13 @@ The client and the CLI use the same service. Keep one execution path for direct 
 
 **Decision.** Keep the [Assistant identity](assistant-lifecycle.md#status-and-purpose) in Decodex. Connect to Codex App Server directly. Codex owns its threads, turns, approvals, Goals and Subagents. The client distinguishes an account usage limit from a Goal budget limit. The [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp/blob/558cc0e297894c536bd3fac80122b25a6bcb5d6e/src/ThreadGoalSnapshot.ts#L8-L60) maps both limits to one status and restricts Goal updates to an extension. Routing Codex through that adapter would lose information that determines when work can continue.
 
-**External delegation design.** Use the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/protocol/v2/initialization) when the external Agent supports it. Qualify [Grok Build](https://docs.grok.com/build/cli/headless-scripting) first. This decision does not enable a provider.
+**External delegation.** On macOS, the personal Assistant can [ask Grok to search public X posts](assistant-lifecycle.md#ask-grok-to-search-public-x-posts). Each query needs confirmation. Use [ACP v1](https://agentclientprotocol.com/protocol/v1/session-setup) for this separate [Grok Build](https://docs.grok.com/build/cli/headless-scripting) session. Keep the current conversation on Codex App Server.
 
 1. Keep the request in the original chat. For an authorized external review, use the existing Assistant MCP boundary. Bind the recipient, allowed material and expected result to that request. Do not forward the full chat, project, credentials, private memory or other tool connections.
 2. Start the external Agent on demand. Negotiate the protocol and capabilities. The provider owns sign-in, billing, tools, session history and cancellation. Keep provider sessions separate from native Codex child threads. Never switch accounts, providers or billing methods to recover from failure.
 3. Decodex owns scope, delivery and follow-up. Associate the provider session and result with the originating request. Reuse the Inbox and its recovery rules. Reconcile an uncertain send before retry. Return evidence once to the authorized conversation. Let the owner assess it against the current request. A late reply cannot resume a paused Goal or authorize another action.
 
-**Acceptance check.** Ask Grok to check a museum closure on X while the Assistant continues a different conversation. Check the subscription and usage before and after the run. Require a native search event and a verifiable post. Restart the Agent and recover the same exchange without resending the request. Check cancellation, isolation from unrelated projects and delivery after reconnect. Keep an unsupported capability unavailable. A successful handshake alone proves only the connection.
+**Acceptance check.** Ask Grok to check a museum reopening on X while the Assistant answers an unrelated question in the same conversation. Check the subscription and usage before and after the run. Require a native search event and a verifiable post. Restart the Agent and recover the same exchange without resending the request. Check cancellation, isolation from unrelated projects and delivery after reconnect. Keep an unsupported capability unavailable. A successful handshake alone proves only the connection.
 
 ### Account preservation
 
