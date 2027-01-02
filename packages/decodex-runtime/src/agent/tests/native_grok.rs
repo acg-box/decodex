@@ -15,7 +15,7 @@ use crate::agent::{
 };
 use decodex_codex::app_server_client::RequestId;
 use decodex_core::assistant::GrokSelection;
-use decodex_database::{AgentWorkItem, GrokBinding, GrokKind, SqliteStore};
+use decodex_database::{AgentWorkItem, GrokBinding, GrokKind, GrokQuery, SqliteStore, StoreError};
 
 const QUERY: &str = "Find an original @smithsonian post about museums reopening in November 2025. Include the date and the official X post URL.";
 
@@ -108,6 +108,45 @@ fn check_native_event(
 	(request, done)
 }
 
+async fn approve(
+	store: &SqliteStore,
+	owner: String,
+	thread: String,
+	turn: String,
+	task: &GrokBinding,
+) -> Result<i64, StoreError> {
+	let message = store
+		.list_agent_events_for_turn(owner.clone(), turn.clone(), 100)
+		.await?
+		.into_iter()
+		.find(|event| event.event_kind == "user_message")
+		.map_or(-1, |event| event.id);
+
+	store
+		.queue_grok_search(
+			owner,
+			thread,
+			turn,
+			message,
+			GrokQuery { kind: task.kind, query: task.query.clone(), continue_from: task.previous },
+		)
+		.await
+}
+
+async fn start_search(
+	store: &SqliteStore,
+	owner: String,
+	thread: String,
+	turn: String,
+	task: GrokBinding,
+) -> Result<i64, StoreError> {
+	let id = approve(store, owner, thread, turn, &task).await?;
+
+	store.bind_grok_session(id, task).await?;
+
+	Ok(id)
+}
+
 #[tokio::test]
 #[ignore = "requires DECODEX_NATIVE_BINARY, no Grok prompt"]
 async fn native_grok_requires_explicit_consent() {
@@ -168,7 +207,6 @@ async fn qualify(policy: &str, sandbox: &str, send: bool) {
 	agent.config.sandbox = sandbox.into();
 	agent.config.approval_policy = serde_json::json!(policy);
 
-	let mut session = None;
 	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(215), async {
 		ask_personal_assistant(&mut agent).await;
 
@@ -206,8 +244,6 @@ async fn qualify(policy: &str, sandbox: &str, send: bool) {
 
 					assert_eq!(pending.len(), 1);
 
-					session = Some(pending[0].1.session_id.clone());
-
 					agent
 						.enqueue_user_message(
 							"personal",
@@ -235,8 +271,12 @@ async fn qualify(policy: &str, sandbox: &str, send: bool) {
 	.catch_unwind()
 	.await;
 
-	if let Some(id) = session {
-		grok::remove_test_session(&id).await;
+	for event in agent.store.read_agent_work_events("personal".into(), 100).await.unwrap() {
+		if event.event_kind == "assistant_internal_grok_session" {
+			let binding: GrokBinding = serde_json::from_str(&event.payload).unwrap();
+
+			grok::remove_test_session(&binding.session_id).await;
+		}
 	}
 
 	process.shutdown().await.unwrap();
@@ -289,15 +329,15 @@ async fn reject_project(agent: &mut AgentCoordinator) {
 			.is_err()
 	);
 	assert!(
-		store
-			.start_grok_search(
-				"project".into(),
-				other.codex_thread_id.unwrap(),
-				other.active_turn_id.unwrap(),
-				binding(QUERY, "foreign")
-			)
-			.await
-			.is_err()
+		start_search(
+			&store,
+			"project".into(),
+			other.codex_thread_id.unwrap(),
+			other.active_turn_id.unwrap(),
+			binding(QUERY, "foreign")
+		)
+		.await
+		.is_err()
 	);
 
 	tests::complete(agent, "project").await;
@@ -344,7 +384,8 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 	let thread = owner.codex_thread_id.clone().unwrap();
 	let turn = owner.active_turn_id.clone().unwrap();
 	let start = |session: &str| {
-		store.start_grok_search(
+		start_search(
+			&store,
 			owner.id.clone(),
 			thread.clone(),
 			turn.clone(),
@@ -355,7 +396,7 @@ async fn grok_evidence_stays_with_the_authorizing_message() {
 
 	assert!(start("first").await.is_err());
 	assert!(start("duplicate").await.is_err());
-	assert_eq!(store.pending_grok_searches().await.unwrap(), [(id, binding(QUERY, "first"))]);
+	assert_eq!(store.pending_grok_searches().await.unwrap(), [(id, Some(binding(QUERY, "first")))]);
 
 	agent
 		.assistant_tool(
@@ -462,7 +503,8 @@ async fn grok_cancel_and_archive_prevent_recovery_and_late_wakes() {
 	let thread = owner.codex_thread_id.unwrap();
 	let turn = owner.active_turn_id.unwrap();
 	let start = |key: &str| {
-		store.start_grok_search(
+		start_search(
+			&store,
 			owner.id.clone(),
 			thread.clone(),
 			turn.clone(),
@@ -532,6 +574,7 @@ async fn verify_origin(
 		Some("grok_result")
 	);
 }
+
 #[tokio::test]
 async fn only_the_latest_delivered_result_can_continue_a_grok_session() {
 	let (mut agent, _sent, _root) = tests::fixture().await;
@@ -547,15 +590,15 @@ async fn only_the_latest_delivered_result_can_continue_a_grok_session() {
 	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
 	let thread = owner.codex_thread_id.unwrap();
 	let initial = binding(QUERY, "private");
-	let id = store
-		.start_grok_search(
-			"personal".into(),
-			thread.clone(),
-			owner.active_turn_id.unwrap(),
-			initial.clone(),
-		)
-		.await
-		.unwrap();
+	let id = start_search(
+		&store,
+		"personal".into(),
+		thread.clone(),
+		owner.active_turn_id.unwrap(),
+		initial.clone(),
+	)
+	.await
+	.unwrap();
 	let read = |chat: &str, native: &str| store.grok_previous(chat.into(), native.into(), id);
 
 	assert!(read("personal", &thread).await.is_err());
@@ -579,9 +622,13 @@ async fn only_the_latest_delivered_result_can_continue_a_grok_session() {
 	agent.wake_pending().await.unwrap();
 
 	let turn = store.get_agent_work_item("personal".into()).await.unwrap().active_turn_id.unwrap();
-	let send =
-		|next| store.start_grok_search("personal".into(), thread.clone(), turn.clone(), next);
 	let next = GrokBinding { query: "One change".into(), previous: Some(id), ..initial };
+	let pending =
+		approve(&store, "personal".into(), thread.clone(), turn.clone(), &next).await.unwrap();
+
+	assert!(read("personal", &thread).await.is_err());
+
+	let send = |task| store.bind_grok_session(pending, task);
 
 	assert!(send(GrokBinding { account: "other".into(), ..next.clone() }).await.is_err());
 	assert!(send(GrokBinding { session_id: "other".into(), ..next.clone() }).await.is_err());
@@ -592,6 +639,112 @@ async fn only_the_latest_delivered_result_can_continue_a_grok_session() {
 
 	assert!(send(changed).await.is_err());
 	assert!(send(next.clone()).await.is_ok());
-	assert!(send(GrokBinding { query: "A conflicting change".into(), ..next }).await.is_err());
+	assert!(send(next.clone()).await.is_err());
+
+	let conflict = GrokBinding { query: "A conflicting change".into(), ..next };
+
+	assert!(approve(&store, "personal".into(), thread.clone(), turn, &conflict).await.is_err());
 	assert!(read("personal", &thread).await.is_err());
+}
+
+#[tokio::test]
+async fn an_approved_request_survives_the_next_message_before_acp_startup() {
+	let (mut agent, _sent, _root) = tests::fixture().await;
+	let store = agent.store.clone();
+
+	store
+		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	agent
+		.enqueue_user_message("personal", "start", "Review the museum schedule with Grok.")
+		.await
+		.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+	let thread = owner.codex_thread_id.unwrap();
+	let turn = owner.active_turn_id.unwrap();
+	let review = binding(&"展馆开放时间".repeat(500), "private");
+	let id =
+		approve(&store, owner.id.clone(), thread.clone(), turn.clone(), &review).await.unwrap();
+
+	assert!(
+		approve(&store, owner.id.clone(), thread.clone(), turn.clone(), &review).await.is_err()
+	);
+	assert_eq!(store.pending_grok_searches().await.unwrap(), [(id, None)]);
+	assert!(store.assistant_state().await.unwrap().awaiting_grok(Some(&thread)));
+
+	tests::complete(&mut agent, "personal").await;
+
+	agent.enqueue_user_message("personal", "second", "Translate cloakroom.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	tests::complete(&mut agent, "personal").await;
+
+	assert!(store.bind_grok_session(id, binding("unapproved", "private")).await.is_err());
+	assert!(
+		store
+			.finish_grok_search(id, Some(serde_json::json!({"summary":"too early"})))
+			.await
+			.is_err()
+	);
+
+	store.bind_grok_session(id, review.clone()).await.unwrap();
+
+	assert!(store.bind_grok_session(id, review.clone()).await.is_err());
+	assert!(
+		store.finish_grok_search(id, Some(serde_json::json!({"summary":"ready"}))).await.unwrap()
+	);
+
+	let inbox = store.list_agent_wake_events("personal".into(), 10).await.unwrap();
+
+	assert_eq!(inbox.len(), 1);
+
+	let result: Value = serde_json::from_str(&inbox[0].payload).unwrap();
+
+	assert_eq!(result["query"], review.query);
+	assert_eq!(result["turnId"], turn);
+}
+
+#[tokio::test]
+async fn recovery_before_session_start_reports_one_error_without_a_prompt() {
+	let (mut agent, _sent, _root) = tests::fixture().await;
+	let store = agent.store.clone();
+
+	store
+		.create_assistant(AgentCoordinator::new_conversation_work("personal").unwrap())
+		.await
+		.unwrap();
+	agent.enqueue_user_message("personal", "start", "Review the schedule.").await.unwrap();
+	agent.wake_pending().await.unwrap();
+
+	let owner = store.get_agent_work_item("personal".into()).await.unwrap();
+	let task = binding(QUERY, "not-opened");
+	let id = approve(
+		&store,
+		owner.id,
+		owner.codex_thread_id.unwrap(),
+		owner.active_turn_id.unwrap(),
+		&task,
+	)
+	.await
+	.unwrap();
+
+	tests::complete(&mut agent, "personal").await;
+
+	agent.recover_grok_searches().await.unwrap();
+
+	assert!(agent.managed_tools.background.join_next().await.unwrap().unwrap().unwrap());
+
+	agent.recover_grok_searches().await.unwrap();
+
+	assert!(agent.managed_tools.background.is_empty());
+	assert!(store.bind_grok_session(id, task).await.is_err());
+
+	let wake = store.list_agent_wake_events("personal".into(), 10).await.unwrap();
+
+	assert_eq!(wake.len(), 1);
+	assert_eq!(wake[0].event_kind, "grok_result");
+	assert!(wake[0].payload.contains("before it was sent"));
 }

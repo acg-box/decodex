@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use crate::{EnqueueAgentEvent, SqliteStore, StoreError, agent, assistant, error};
 use decodex_core::assistant::GrokSelection;
@@ -21,6 +22,15 @@ pub enum GrokKind {
 	Analysis,
 	Research,
 	XSearch,
+}
+
+/// The text and scope approved by the user, before ACP has a session.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GrokQuery {
+	pub kind: GrokKind,
+	pub query: String,
+	pub continue_from: Option<i64>,
 }
 
 /// Private, durable receipt. Only the originating conversation can continue this session.
@@ -50,57 +60,58 @@ impl SqliteStore {
 		self.run(move |c| previous(c, &owner, &thread, id)).await
 	}
 
-	pub async fn start_grok_search(
+	/// Commit consent before any provider I/O. An unrelated message can end
+	/// the native turn while Grok checks the account and starts a session.
+	pub async fn queue_grok_search(
 		&self,
 		owner: String,
 		thread: String,
 		turn: String,
-		request: GrokBinding,
+		message: i64,
+		request: GrokQuery,
 	) -> Result<i64, StoreError> {
 		self.run(move |c| {
 			let tx = c
 				.transaction_with_behavior(TransactionBehavior::Immediate)
 				.map_err(error::sqlite_error)?;
 			let work = agent::read_work(&tx, &owner)?;
-			let GrokBinding { query, session_id: session, .. } = &request;
+			let sql = "SELECT EXISTS(SELECT 1 FROM agent_inbox_events
+                WHERE id=?1 AND work_item_id=?2 AND delivery_work_item_id=?2
+                AND event_kind='user_message' AND delivered_turn_id=?3 AND disposition IS NULL
+                AND json_extract(payload,'$.source')='user')";
 
 			if work.codex_thread_id.as_ref() != Some(&thread)
 				|| work.active_turn_id.as_ref() != Some(&turn)
 				|| assistant::identity(&tx, &owner)?.is_none()
-				|| session.is_empty()
-				|| session.len() > 512
-				|| query.trim().is_empty()
-				|| request.account.is_empty()
-				|| request.prompts_digest.is_empty()
-				|| decodex_core::contains_credential_material(query)
+				|| request.query.trim().is_empty()
+				|| decodex_core::contains_credential_material(&request.query)
+				|| !tx
+					.query_row(sql, rusqlite::params![message, owner, turn], |r| {
+						r.get::<_, bool>(0)
+					})
+					.map_err(error::sqlite_error)?
 			{
 				return Err(assistant::invalid());
 			}
 
-			if let Some(id) = request.previous {
-				let prior = previous(&tx, &owner, &thread, id)?;
-
-				if prior.session_id != *session
-					|| prior.scratch_id != request.scratch_id
-					|| prior.account != request.account
-					|| prior.selection != request.selection
-				{
-					return Err(assistant::invalid());
-				}
+			if let Some(id) = request.continue_from {
+				previous(&tx, &owner, &thread, id)?;
 			}
 
-			let sql = "SELECT id FROM agent_inbox_events
-                WHERE work_item_id=?1 AND delivery_work_item_id=?1 AND event_kind='user_message'
-                AND delivered_turn_id=?2 AND disposition IS NULL
-                AND json_extract(payload,'$.source')='user' ORDER BY id DESC LIMIT 1";
-			let message: i64 = tx
-				.query_row(sql, rusqlite::params![owner, turn], |r| r.get(0))
-				.optional()
-				.map_err(error::sqlite_error)?
-				.ok_or_else(assistant::invalid)?;
-			let key =
-				serde_json::json!(["grok_search", message, request.kind, request.previous, query])
-					.to_string();
+			// Event keys have a byte limit. The approved task can contain up to
+			// 4096 characters, including non-ASCII text.
+			let digest: String = Sha256::digest(request.query.as_bytes())
+				.iter()
+				.map(|byte| format!("{byte:02x}"))
+				.collect();
+			let key = serde_json::json!([
+				"grok_search",
+				message,
+				request.kind,
+				request.continue_from,
+				digest
+			])
+			.to_string();
 			let exists = "SELECT EXISTS(SELECT 1 FROM agent_inbox_events WHERE source_event_id=?1)";
 
 			if tx
@@ -110,19 +121,17 @@ impl SqliteStore {
 				return Err(StoreError::IdempotencyConflict);
 			}
 
-			let mut binding = serde_json::json!(request);
-
-			binding["threadId"] = thread.into();
-			binding["turnId"] = turn.into();
-			binding["messageId"] = message.into();
-
+			let payload = serde_json::json!({
+				"threadId":thread,"turnId":turn,"messageId":message,
+				"kind":request.kind,"query":request.query,"previous":request.continue_from
+			});
 			let receipt = agent::insert_event(
 				&tx,
 				EnqueueAgentEvent {
 					source_event_id: key,
 					work_item_id: owner,
 					event_kind: "assistant_internal_grok_search".into(),
-					payload: binding.to_string(),
+					payload: payload.to_string(),
 				},
 				true,
 			)?;
@@ -130,6 +139,71 @@ impl SqliteStore {
 			tx.commit().map_err(error::sqlite_error)?;
 
 			Ok(receipt.id)
+		})
+		.await
+	}
+
+	/// Record the exact native session once, before the only prompt. The
+	/// original chat must still own the receipt, but its turn can be over.
+	pub async fn bind_grok_session(
+		&self,
+		request: i64,
+		binding: GrokBinding,
+	) -> Result<(), StoreError> {
+		self.run(move |c| {
+			let tx = c
+				.transaction_with_behavior(TransactionBehavior::Immediate)
+				.map_err(error::sqlite_error)?;
+			let sql = format!(
+				"SELECT e.work_item_id,e.payload FROM agent_inbox_events e
+                JOIN agent_work_items w ON w.id=e.work_item_id WHERE e.id=?1 AND {PENDING}
+                AND w.codex_thread_id=json_extract(e.payload,'$.threadId')
+                AND NOT EXISTS (SELECT 1 FROM agent_inbox_events s
+                    WHERE s.source_event_id=json_array('grok_session', e.id))"
+			);
+			let (owner, raw): (String, String) = tx
+				.query_row(&sql, [request], |r| Ok((r.get(0)?, r.get(1)?)))
+				.optional()
+				.map_err(error::sqlite_error)?
+				.ok_or_else(assistant::invalid)?;
+			let approved: Value = assistant::decode(raw)?;
+
+			if assistant::identity(&tx, &owner)?.is_none()
+				|| binding.session_id.is_empty()
+				|| binding.session_id.len() > 512
+				|| binding.scratch_id.is_empty()
+				|| binding.account.is_empty()
+				|| binding.prompts_digest.is_empty()
+				|| approved["query"] != binding.query
+				|| approved["kind"] != serde_json::json!(binding.kind)
+				|| approved["previous"] != serde_json::json!(binding.previous)
+			{
+				return Err(assistant::invalid());
+			}
+
+			if let Some(prior_id) = binding.previous {
+				let prior = session(&tx, prior_id)?.ok_or_else(assistant::invalid)?;
+
+				if prior.session_id != binding.session_id
+					|| prior.scratch_id != binding.scratch_id
+					|| prior.account != binding.account
+					|| prior.selection != binding.selection
+				{
+					return Err(assistant::invalid());
+				}
+			}
+
+			assistant::record(
+				&tx,
+				&owner,
+				&serde_json::json!(["grok_session", request]).to_string(),
+				"assistant_internal_grok_session",
+				serde_json::json!(binding),
+			)?;
+
+			tx.commit().map_err(error::sqlite_error)?;
+
+			Ok(())
 		})
 		.await
 	}
@@ -148,23 +222,26 @@ impl SqliteStore {
 	}
 
 	/// A new connection can recover evidence. The original prompt must never be replayed.
-	pub async fn pending_grok_searches(&self) -> Result<Vec<(i64, GrokBinding)>, StoreError> {
+	pub async fn pending_grok_searches(
+		&self,
+	) -> Result<Vec<(i64, Option<GrokBinding>)>, StoreError> {
 		self.run(|c| {
 			// Start with work IDs to use agent_inbox_work_kind, even for very long histories.
 			let sql = format!(
-				"SELECT e.id, e.payload FROM agent_work_items w
+				"SELECT e.id, s.payload FROM agent_work_items w
                 CROSS JOIN agent_inbox_events e ON w.id=e.work_item_id
+                LEFT JOIN agent_inbox_events s ON s.source_event_id=json_array('grok_session',e.id)
                 WHERE {PENDING} AND w.codex_thread_id=json_extract(e.payload,'$.threadId')"
 			);
 
 			c.prepare(&sql)
 				.map_err(error::sqlite_error)?
-				.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))
+				.query_map([], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?)))
 				.map_err(error::sqlite_error)?
 				.map(|row| {
 					let (id, payload) = row.map_err(error::sqlite_error)?;
 
-					Ok((id, assistant::decode(payload)?))
+					Ok((id, payload.map(assistant::decode).transpose()?))
 				})
 				.collect()
 		})
@@ -198,9 +275,16 @@ impl SqliteStore {
 
 			if let Some(result) = &result {
 				let record: Value = assistant::decode(record)?;
+				let session = session(&tx, request)?;
+
+				if session.is_none() && result.get("error").is_none() {
+					return Err(assistant::invalid());
+				}
+
 				let payload = serde_json::json!({
 					"requestId": request, "threadId": record["threadId"], "turnId": record["turnId"],
-					"query": record["query"], "kind": record["kind"], "model": record["selection"]["model"], "result": result
+					"query": record["query"], "kind": record["kind"],
+					"model": session.map(|b| b.selection.model), "result": result
 				});
 
 				agent::insert_event(
@@ -269,10 +353,19 @@ pub(super) fn cancel_on_archive(
 	Ok(())
 }
 
+fn session(c: &Connection, id: i64) -> Result<Option<GrokBinding>, StoreError> {
+	let sql = "SELECT payload FROM agent_inbox_events WHERE source_event_id=json_array('grok_session',?1)";
+	let row: Option<String> =
+		c.query_row(sql, [id], |r| r.get(0)).optional().map_err(error::sqlite_error)?;
+
+	row.map(assistant::decode).transpose()
+}
+
 // A continuation must use the most recent delivered result in the same chat.
 // Recheck in the write transaction after consent to prevent a stale branch.
 fn previous(c: &Connection, owner: &str, thread: &str, id: i64) -> Result<GrokBinding, StoreError> {
-	let sql = "SELECT e.payload FROM agent_inbox_events e
+	let sql = "SELECT s.payload FROM agent_inbox_events e
+		   JOIN agent_inbox_events s ON s.source_event_id=json_array('grok_session',e.id)
 		   JOIN agent_inbox_events r ON r.source_event_id=json_array('grok_result',e.id)
 		   WHERE e.id=?1 AND e.work_item_id=?2 AND e.event_kind='assistant_internal_grok_search'
 		   AND json_extract(e.payload,'$.threadId')=?3
@@ -281,7 +374,11 @@ fn previous(c: &Connection, owner: &str, thread: &str, id: i64) -> Result<GrokBi
 		   AND NOT EXISTS (SELECT 1 FROM agent_inbox_events newer
 			WHERE newer.work_item_id=e.work_item_id AND newer.id>e.id
 			AND newer.event_kind=e.event_kind
-			AND json_extract(newer.payload,'$.sessionId')=json_extract(e.payload,'$.sessionId'))";
+			AND json_extract(newer.payload,'$.previous')=e.id
+			AND (EXISTS(SELECT 1 FROM agent_inbox_events b
+				WHERE b.source_event_id=json_array('grok_session',newer.id))
+			OR NOT EXISTS(SELECT 1 FROM agent_inbox_events t
+				WHERE t.source_event_id=json_array('grok_result',newer.id))))";
 	let payload = c
 		.query_row(sql, rusqlite::params![id, owner, thread], |r| r.get::<_, String>(0))
 		.optional()

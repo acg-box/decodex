@@ -12,7 +12,6 @@ use rmcp::{
 	model::{ElicitRequestParams, ElicitationAction, ElicitationSchema, RequestMetaObject},
 	service::RequestContext,
 };
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
 	sync::{oneshot, oneshot::Sender},
@@ -23,7 +22,7 @@ use crate::agent::{AgentCoordinator, AgentError, AgentWorkItem};
 use acp::OFFLINE;
 use cli::Cli;
 use decodex_core::assistant::GrokSelection;
-use decodex_database::{GrokBinding, GrokKind, SqliteStore};
+use decodex_database::{GrokBinding, GrokKind, GrokQuery, SqliteStore};
 use decodex_protocol::{GrokCatalog, GrokQuota};
 
 type Started = Sender<Result<Value, String>>;
@@ -133,14 +132,6 @@ impl Request {
 	}
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Arguments {
-	kind: GrokKind,
-	query: String,
-	continue_from: Option<i64>,
-}
-
 impl AgentCoordinator {
 	pub(super) async fn ask_grok(
 		&mut self,
@@ -158,29 +149,33 @@ impl AgentCoordinator {
 		};
 		let owner = item.id.clone();
 
-		if self.store.assistant_identity(owner.clone()).await?.is_none()
-			|| !self
-				.store
-				.list_agent_events_for_turn(owner.clone(), turn.clone(), 1_000)
-				.await?
-				.iter()
-				.any(|e| {
-					e.event_kind == "user_message"
-						&& e.work_item_id == owner
-						&& serde_json::from_str::<Value>(&e.payload)
-							.is_ok_and(|data| data["source"] == "user")
-				}) {
+		if self.store.assistant_identity(owner.clone()).await?.is_none() {
 			return Err(AgentError::Rejected(NO_SEND.into()));
 		}
 
+		let message = self
+			.store
+			.list_agent_events_for_turn(owner.clone(), turn.clone(), 1_000)
+			.await?
+			.into_iter()
+			.rev()
+			.find(|e| {
+				e.event_kind == "user_message"
+					&& e.work_item_id == owner
+					&& serde_json::from_str::<Value>(&e.payload)
+						.is_ok_and(|data| data["source"] == "user")
+			})
+			.ok_or_else(|| AgentError::Rejected(NO_SEND.into()))?
+			.id;
 		let previous = match args.continue_from {
 			Some(id) => {
 				let prior =
 					self.store.grok_previous(owner.clone(), thread.clone(), id).await.map_err(
 						|_| {
 							AgentError::Rejected(
-						"Use the latest completed Grok request in this chat. Nothing was sent.".into(),
-					)
+								"Continue the latest Grok result from this chat. Nothing was sent."
+									.into(),
+							)
 						},
 					)?;
 
@@ -193,7 +188,7 @@ impl AgentCoordinator {
 			.assistant_settings(owner.clone())
 			.await?
 			.ok_or_else(|| AgentError::Rejected(NO_SEND.into()))?;
-		let query = args.query;
+		let query = args.query.clone();
 		let request =
 			Request { query: query.clone(), kind: args.kind, choice: settings.grok, previous };
 		let notice = request.notice();
@@ -205,49 +200,50 @@ impl AgentCoordinator {
 			let Ok(ready) = accepted.await else {
 				return Ok(false);
 			};
-			let mut ready = Some(ready);
+
+			if stop.is_cancelled() || ready.is_closed() {
+				return Ok(false);
+			}
+
+			// Approval belongs to this message. Return the Inbox receipt before
+			// the signed CLI does any work, even if the user immediately steers.
+			let Ok(id) = store.queue_grok_search(owner, thread, turn, message, args).await else {
+				let _ = ready.send(Err(
+					"The request changed or already has a result. Nothing was sent.".into(),
+				));
+
+				return Ok(false);
+			};
+			let _ = ready.send(Ok(serde_json::json!({
+				"status": "queued",
+				"requestId": id,
+				"delivery": "Decodex queued the request. Grok has not confirmed the result. This chat will receive grok_result. Continue other work. Do not resend."
+			})));
 			let mut submitted = None;
 			let result = bounded(async {
-				let cli = Cli::for_session(request.previous.as_ref().map(|(_, prior)| prior)).await?;
-				// Commit the binding first. The MCP caller can then finish its turn
-				// while only this worker retains the native ACP connection.
+				let prior = request.previous.as_ref().map(|(_, binding)| binding);
+				let cli = Cli::for_session(prior).await?;
 				let admit = async |binding: GrokBinding| {
-					let Some(tx) = ready.as_ref() else { return Err(NO_SEND) };
-
-					if tx.is_closed() || stop.is_cancelled() {
+					if stop.is_cancelled() {
 						return Err(NO_SEND);
 					}
 
-					let id = store
-						.start_grok_search(owner, thread, turn, binding.clone())
+					store
+						.bind_grok_session(id, binding.clone())
 						.await
-						.map_err(|_| "This request has changed or already has a Grok result.")?;
+						.map_err(|_| "Could not bind this Grok session. Nothing was sent.")?;
 
-					submitted = Some((id, binding));
+					submitted = Some(binding);
 
-					let status = serde_json::json!({
-						"status": "queued",
-						"requestId": id,
-						"delivery": "Decodex queued the request. Grok has not confirmed the result. This chat will receive grok_result. Continue other work. Do not resend."
-					});
-
-					ready.take().ok_or(NO_SEND)?.send(Ok(status)).map_err(|_| NO_SEND)
+					Ok(())
 				};
 
 				acp::run(&cli, &request, &stop, admit).await
 			})
 			.await;
-			let Some((id, binding)) = submitted else {
-				if let Some(tx) = ready {
-					let _ = tx.send(Err(result.err().unwrap_or(UNAVAILABLE).into()));
-				}
-
-				return Ok(false);
-			};
-			let result = if result == Err(OFFLINE) && !stop.is_cancelled() {
-				recover(&binding).await
-			} else {
-				result
+			let result = match (result, submitted) {
+				(Err(OFFLINE), Some(binding)) if !stop.is_cancelled() => recover(&binding).await,
+				(result, _) => result,
 			};
 
 			if stop.is_cancelled() || result == Err(NO_SEND) {
@@ -264,9 +260,14 @@ impl AgentCoordinator {
 		for (request, binding) in self.store.pending_grok_searches().await? {
 			let store = self.store.clone();
 
-			self.managed_tools
-				.background
-				.spawn(async move { deliver(&store, request, recover(&binding).await).await });
+			self.managed_tools.background.spawn(async move {
+				let result = match binding {
+					Some(binding) => recover(&binding).await,
+					None => Err("The Grok request stopped before it was sent. Ask again to retry."),
+				};
+
+				deliver(&store, request, result).await
+			});
 		}
 
 		Ok(())
@@ -312,8 +313,8 @@ pub(crate) async fn account(sign_in: bool) -> Result<Option<GrokQuota>, &'static
 	cli.quota().await.map(Some).ok_or("Could not verify Ultra usage. Check Grok Build.")
 }
 
-fn parse(args: &Value) -> Option<Arguments> {
-	let mut args = serde_json::from_value::<Arguments>(args.clone()).ok()?;
+fn parse(args: &Value) -> Option<GrokQuery> {
+	let mut args = serde_json::from_value::<GrokQuery>(args.clone()).ok()?;
 	let text = args.query.trim();
 
 	if !(1..=4_096).contains(&text.chars().count())

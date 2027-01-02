@@ -11,7 +11,7 @@ use crate::agent::{
 	tests,
 };
 use decodex_core::{DecodexRoot, assistant::GrokSelection};
-use decodex_database::{GrokBinding, GrokKind, SqliteStore};
+use decodex_database::{GrokBinding, GrokKind, GrokQuery, SqliteStore};
 
 const REOPENING: &str =
 	"The original @smithsonian post about the November 2025 museum reopenings, with the date.";
@@ -211,6 +211,26 @@ async fn live_ultra_search_and_recover() {
 	agent.wake_pending().await.unwrap();
 
 	let owner = agent.store.get_agent_work_item("personal".into()).await.unwrap();
+	let turn = owner.active_turn_id.unwrap();
+	let message = agent
+		.store
+		.list_agent_events_for_turn(owner.id.clone(), turn.clone(), 100)
+		.await
+		.unwrap()
+		.into_iter()
+		.find(|item| item.event_kind == "user_message")
+		.unwrap();
+	let approved = agent
+		.store
+		.queue_grok_search(
+			owner.id,
+			owner.codex_thread_id.unwrap(),
+			turn,
+			message.id,
+			GrokQuery { kind: GrokKind::XSearch, query: REOPENING.into(), continue_from: None },
+		)
+		.await
+		.unwrap();
 	let cli = Cli::open().await.unwrap();
 	let mut owned = None;
 	let answer = acp::run(
@@ -220,16 +240,7 @@ async fn live_ultra_search_and_recover() {
 		async |binding| {
 			owned = Some(binding.session_id.clone());
 
-			agent
-				.store
-				.start_grok_search(
-					owner.id,
-					owner.codex_thread_id.unwrap(),
-					owner.active_turn_id.unwrap(),
-					binding,
-				)
-				.await
-				.unwrap();
+			agent.store.bind_grok_session(approved, binding).await.unwrap();
 
 			Ok(())
 		},
