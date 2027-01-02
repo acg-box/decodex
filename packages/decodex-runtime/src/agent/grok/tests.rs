@@ -103,9 +103,14 @@ fn only_a_completed_native_call_can_supply_evidence() {
 		serde_json::json!({"sessionUpdate":"tool_call_update","toolCallId":"search","status":"completed",
 		"rawOutput":{"citations":[url,url,"https://x.com.invalid/test/status/1","https://x.com/a/status/1?secret","https://x.com/p/path/status/1"]}}),
 	);
+	event(
+		&mut evidence,
+		serde_json::json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":format!("The museum reopens Friday. {url} https://x.com/pretend/status/123")}}),
+	);
 
 	let result = evidence.result(&id, GrokKind::XSearch).unwrap();
 
+	assert_eq!(result["summary"], "The museum reopens Friday. [1]");
 	assert_eq!(result["posts"], serde_json::json!([url]));
 	assert!(!result.to_string().contains("pretend"));
 	assert!(!result.to_string().contains("do not retain"));
@@ -406,7 +411,12 @@ async fn live_ultra_research() {
 	let answer = result.unwrap();
 
 	eprintln!("Public research: {answer}");
-	assert_eq!(answer["sources"], replay.unwrap()["sources"]);
+
+	let saved = replay.unwrap();
+
+	assert!(answer["summary"].as_str().is_some_and(|s| !s.is_empty()));
+	assert_eq!(answer["summary"], saved["summary"]);
+	assert_eq!(answer["sources"], saved["sources"]);
 	assert!(answer["sources"].as_array().unwrap().iter().any(|v| {
 		v.as_str().is_some_and(|s| {
 			s.contains("britishmuseum.org") || s.contains("nationalgallery.org.uk")

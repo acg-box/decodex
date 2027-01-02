@@ -32,6 +32,8 @@ use decodex_protocol::GrokCatalog;
 
 pub(super) const OFFLINE: &str = "Grok Build did not complete the ACP request.";
 pub(super) const CANCELLED: &str = "Grok stopped.";
+// A multi-source native search can take more than three minutes.
+pub(super) const PROMPT_TIMEOUT: Duration = Duration::from_secs(300);
 
 const UNSUPPORTED: &str = "This Grok Build version does not support the required session options.";
 const TIMED_OUT: &str = "Grok did not finish in time. Do not resend the request.";
@@ -130,9 +132,9 @@ fn prompt_for(kind: GrokKind, query: &str) -> String {
 		GrokKind::Analysis =>
 			"Give an independent assessment based only on the supplied task. Use no tools.",
 		GrokKind::Research =>
-			"Use only the web_search tool for primary public sources, without web_fetch or opening pages. Explain any limits of the search results. The client attaches sources.",
+			"Use only the built-in web_search tool for primary public sources. Do not use external connectors, use_tool or web_fetch. Explain limits of excerpts. The client attaches sources.",
 		GrokKind::XSearch =>
-			"Use only native X search to find public posts. Summarize the facts. The client attaches verified posts.",
+			"Use only the built-in x_search tool to find public posts. Do not use external connectors or use_tool. Start with one focused search. Stop when you have the primary evidence. State any gaps. The client attaches verified posts.",
 	};
 
 	format!(
@@ -270,7 +272,7 @@ async fn ask(
 		biased;
 
 		_ = stop.cancelled()=>Err(CANCELLED),
-		answer = time::timeout(Duration::from_secs(120), &mut response)=>answer.map_err(|_|TIMED_OUT),
+		answer = time::timeout(PROMPT_TIMEOUT, &mut response)=>answer.map_err(|_|TIMED_OUT),
 	};
 	let reply = match result {
 		Ok(reply) => reply.map_err(|_| OFFLINE)?,
@@ -286,6 +288,9 @@ async fn ask(
 		},
 	};
 
+	if reply.stop_reason == StopReason::Cancelled {
+		return Err("Grok cancelled the request before it finished. Do not resend.");
+	}
 	if reply.stop_reason != StopReason::EndTurn {
 		#[cfg(test)]
 		eprintln!("Grok stop reason: {:?}", reply.stop_reason);

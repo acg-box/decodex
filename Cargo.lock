@@ -1083,6 +1083,7 @@ dependencies = [
  "futures-util",
  "libc",
  "pulldown-cmark",
+ "regex",
  "reqwest 0.13.5",
  "rmcp",
  "rusqlite",

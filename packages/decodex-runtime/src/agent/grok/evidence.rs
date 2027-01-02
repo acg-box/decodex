@@ -1,6 +1,9 @@
 //! Keep the last response separate from the previous turns in ACP session/load.
 //! Never retain thoughts or pass through arbitrary tool output and metadata.
-use std::collections::{BTreeSet, HashMap};
+use std::{
+	collections::{BTreeSet, HashMap},
+	sync::LazyLock,
+};
 
 use agent_client_protocol::v1::schema::{
 	ContentBlock, SessionId, SessionNotification, SessionUpdate, ToolCall, ToolCallId,
@@ -8,6 +11,7 @@ use agent_client_protocol::v1::schema::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use regex::{Captures, Regex};
 use reqwest::Url;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -55,6 +59,8 @@ impl Evidence {
 				}
 			},
 			SessionUpdate::ToolCall(call) => {
+				// Earlier text is progress, not the answer after this tool.
+				self.answer.clear();
 				self.calls.insert(call.tool_call_id.clone(), call);
 			},
 			SessionUpdate::ToolCallUpdate(update) => {
@@ -129,23 +135,25 @@ impl Evidence {
 		}
 
 		let mut result = serde_json::json!({});
-
-		if allowed.is_some() {
+		let answer = self.answer.trim();
+		let answer = if allowed.is_some() {
 			if sources.is_empty() {
 				return Err("Grok returned no verifiable sources. Do not cite an unverified link.");
 			}
 
 			let field = if kind == GrokKind::XSearch { "posts" } else { "sources" };
+			let (summary, references) = with_references(answer, &mut sources);
 
-			result[field] = serde_json::json!(sources.into_iter().take(20).collect::<Vec<_>>());
-		}
+			result[field] = serde_json::json!(references);
 
-		// Do not let generated links impersonate evidence from a completed tool.
-		let answer = self.answer.trim();
+			summary
+		} else {
+			answer.to_owned()
+		};
 
 		if !answer.is_empty()
 			&& answer.len() <= 16_384
-			&& !decodex_core::contains_credential_material(answer)
+			&& !decodex_core::contains_credential_material(&answer)
 			&& !answer.contains("://")
 			&& !answer.to_ascii_lowercase().contains("x.com/")
 		{
@@ -165,6 +173,38 @@ pub(super) fn digest(previous: &str, prompt: &str) -> String {
 	hash.update(prompt.as_bytes());
 
 	URL_SAFE_NO_PAD.encode(hash.finalize())
+}
+
+// The native search is the only source of links. A generated URL can point to a
+// verified source by number, but it cannot add a new destination or erase the prose.
+fn with_references(answer: &str, sources: &mut BTreeSet<String>) -> (String, Vec<String>) {
+	static LINK: LazyLock<Regex> = LazyLock::new(|| {
+		Regex::new(r#"(?i)(?:[a-z][a-z0-9+.-]*://|(?:www\.)?(?:x|twitter)\.com/|www\.)[^\s<>"'`\[\]()，。、；！？：）】]+"#)
+            .expect("valid reference pattern")
+	});
+
+	let mut cited = Vec::<String>::new();
+	let summary = LINK.replace_all(answer, |m: &Captures<'_>| {
+		let link = m[0].trim_end_matches(['.', ',', ';', ':', '!', '?']);
+
+		if let Some(index) = cited.iter().position(|url| url == link) {
+			return format!("[{}]", index + 1);
+		}
+
+		if cited.len() < 20
+			&& let Some(url) = sources.take(link)
+		{
+			cited.push(url);
+
+			return format!("[{}]", cited.len());
+		}
+
+		String::new()
+	});
+
+	cited.extend(sources.iter().take(20 - cited.len()).cloned());
+
+	(summary.trim().to_owned(), cited)
 }
 
 // Grok Build may leave citations empty and return the web_search links as
@@ -226,6 +266,27 @@ mod tests {
 	use std::collections::BTreeSet;
 
 	use crate::agent::grok::evidence;
+
+	#[test]
+	fn inline_links_keep_the_findings_but_only_native_sources_can_be_cited() {
+		let access = "https://museum.example.org/access";
+		let mut links = (1..=24)
+			.map(|number| format!("https://a.example.com/{number}"))
+			.collect::<BTreeSet<_>>();
+
+		links.insert(access.into());
+
+		let (summary, references) = evidence::with_references(
+			"无台阶入口在北门 https://museum.example.org/access。Use the lift [here](https://museum.example.org/access). https://wrong.example/other 和 x.com/pretend/status/123",
+			&mut links,
+		);
+
+		assert_eq!(references.len(), 20);
+		assert_eq!(references[0], access);
+		assert_eq!(summary.matches("[1]").count(), 2);
+		assert!(summary.contains("无台阶入口在北门") && summary.contains("Use the lift"));
+		assert!(!summary.contains("wrong") && !summary.contains("pretend"));
+	}
 
 	#[test]
 	fn web_evidence_uses_only_primary_result_links() {

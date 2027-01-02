@@ -42,6 +42,7 @@ zeroize               = { workspace = true, features = ["derive", "serde"] }
 agent-client-protocol = { workspace = true }
 core-foundation       = { workspace = true }
 decodex-components    = { workspace = true }
+regex                 = { workspace = true }
 security-framework    = { workspace = true }
 tokio-util            = { workspace = true, features = ["compat"] }
 

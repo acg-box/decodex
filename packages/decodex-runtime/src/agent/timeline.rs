@@ -303,6 +303,9 @@ fn project_fields(
 		.filter_map(|row| Some((row["turnId"].as_str()?, row["position"].as_u64()?)))
 		.collect::<Vec<_>>();
 	let visible = |row: &&Value| {
+		if row["type"] == "item" && activity::grok_delivery(&row["item"]) {
+			return false;
+		}
 		if row["item"]["type"] != "reasoning" {
 			return true;
 		}
@@ -936,6 +939,26 @@ mod tests {
 		row["item"]["summary"] = serde_json::json!([{"text":"do not coerce"}]);
 
 		assert!(timeline::ordinary(&row).is_none());
+	}
+
+	#[test]
+	fn grok_delivery_keeps_the_public_request_and_hides_the_internal_continuation() {
+		let call = serde_json::json!({"type":"item","position":1,"turnId":"request","item":{
+			"type":"mcpToolCall","id":"call","server":"decodex","tool":"ask_grok",
+			"arguments":{"kind":"research"},"status":"completed"}});
+		let delivery = serde_json::json!({"type":"item","position":2,"turnId":"reply","item":{
+			"type":"functionCallOutput","id":"delivery","namespace":"decodex",
+			"name":"grok_result","output":"Internal instruction"}});
+
+		assert!(super::activity::project(&delivery, true).is_none());
+
+		let page = serde_json::json!({"data":[call,delivery],"nextCursor":null,
+			"activeRealtimeSessionAtPageStart":null});
+		let projected = timeline::project("thread", &page).expect("history");
+
+		assert_eq!(projected.entries.len(), 1);
+		assert!(matches!(&projected.entries[0].content,
+			AgentTimelineContent::Item {activity:Some(activity),..} if activity.label=="Grok web search"));
 	}
 
 	#[test]

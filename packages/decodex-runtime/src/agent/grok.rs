@@ -19,7 +19,7 @@ use tokio::{
 };
 
 use crate::agent::{AgentCoordinator, AgentError, AgentWorkItem};
-use acp::OFFLINE;
+use acp::{OFFLINE, PROMPT_TIMEOUT};
 use cli::Cli;
 use decodex_core::assistant::GrokSelection;
 use decodex_database::{GrokBinding, GrokKind, GrokQuery, SqliteStore};
@@ -347,7 +347,7 @@ async fn recover(binding: &GrokBinding) -> Result<Value, &'static str> {
 async fn bounded(
 	future: impl Future<Output = Result<Value, &'static str>>,
 ) -> Result<Value, &'static str> {
-	time::timeout(Duration::from_secs(180), future)
+	time::timeout(PROMPT_TIMEOUT + Duration::from_secs(60), future)
 		.await
 		.unwrap_or(Err("Grok timed out. Do not resend the request."))
 }

@@ -1388,6 +1388,9 @@ impl AgentCoordinator {
 			params["additionalContext"]["decodex_reply_origin"] = origin;
 		} else if event["event_kind"] != "grok_result" {
 			return;
+		} else if params["toolOutput"]["name"] == "work_wake" {
+			// Give the internal continuation a stable identity in native history.
+			params["toolOutput"]["name"] = "grok_result".into();
 		}
 		if let Some(parent) = event["payload"]["turnId"].as_str() {
 			params["parentTurnId"] = serde_json::json!(parent);

@@ -207,7 +207,7 @@ async fn qualify(policy: &str, sandbox: &str, send: bool) {
 	agent.config.sandbox = sandbox.into();
 	agent.config.approval_policy = serde_json::json!(policy);
 
-	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(215), async {
+	let result = AssertUnwindSafe(time::timeout(Duration::from_secs(390), async {
 		ask_personal_assistant(&mut agent).await;
 
 		let mut prompts = 0;
@@ -563,6 +563,7 @@ async fn verify_origin(
 	turn: &str,
 ) {
 	assert_eq!(reply["params"]["parentTurnId"], turn);
+	assert_eq!(reply["params"]["toolOutput"]["name"], "grok_result");
 	assert_eq!(owner.codex_thread_id.as_deref(), Some(thread));
 	assert!(owner.active_turn_id.is_some());
 	assert_eq!(

@@ -173,17 +173,17 @@ impl Cli {
 	pub fn agent(&self, kind: GrokKind) -> Command {
 		let mut cmd = self.command();
 		let tools = match kind {
-			GrokKind::XSearch => "search_tool,x_search",
-			GrokKind::Research => "search_tool,web_search",
+			GrokKind::XSearch => "x_search",
+			GrokKind::Research => "web_search",
 			GrokKind::Analysis => "search_tool",
 		};
 
 		if kind == GrokKind::Analysis {
-			cmd.arg("--disable-web-search");
+			cmd.args(["--disable-web-search", "--disallowed-tools", "use_tool"]);
 		} else {
-			// Grok can discover additional tools lazily. A page fetch has its
-			// own permission and is not part of search consent.
-			cmd.args(["--disallowed-tools", "web_fetch"]);
+			// Built-in search has its own discovery. Exclude the generic connector
+			// and page fetch. Neither operation is part of search consent.
+			cmd.args(["--disallowed-tools", "web_fetch,use_tool"]);
 		}
 
 		cmd.args([
