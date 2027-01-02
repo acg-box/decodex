@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:dec0f2559d53c88fea80cc0a87cfc1de96229e7e2261d0eddf1b334297a715a1",
+  "pageVersion": "sha256:1af6c00765b4f0893e8cc4de2913bdf580e9fd84efc88fd818e30fe981b16f0f",
   "claims": [
     {
       "id": "claim_3881a280a4044cdca9e8599100f0a4f0",
@@ -1393,11 +1393,11 @@
       "statement": "The running MCP row can display the latest bounded message for its exact connection, thread, turn and item. Completion and disconnect clear progress. A progress notification cannot wake the Agent, complete an item or enter stored history.",
       "evidence": [
         {
-          "resource": "repo://apps/decodex-client/src/timeline/process.rs#L152-L220",
-          "version": "repo-lines-v1:sha256:0e1f66da6de184a2f39d71ccca6e44e7cf5ab5d6f4c8b07368933591f9781e2d:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYzQ4YTM3M2RjYzI2MDQ5M2M1YTRhZWI3YjA0ZTM0ODI0NTIyODE1OGRjYzk2N2I2MjYzZmVlZjYyM2UyNWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZGU4ZjE0NDhiOWRhNjA3MGRiYTExMjQxMTRkZTc5MTExYjFjMjVmOWFlZTNjMjczNDNmOTAwMzY5MDI0OWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkNzU0OTUyYTE1NDhlNTYwZmMzMjEwOWFiZmNlZmZjMzkyMDExZDE0MWY2NzQ4ZmU1ZmQ1NmJhMWY5Y2QzY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0YTBjMGNiYmZhYjI1NjU5YWFmNTUwNjQyMGYyZDkzZDk4NmVhMWQwNzY1N2NlNmNhZTk5MjM2NzdhYTI5NmUifQ"
+          "resource": "repo://apps/decodex-client/src/timeline/process.rs#L152-L218",
+          "version": "repo-lines-v1:sha256:a0b559724be5b89495e943eb53cd9d41e6d07f1d0fcd2efe9ef848882f3f48c3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYzQ4YTM3M2RjYzI2MDQ5M2M1YTRhZWI3YjA0ZTM0ODI0NTIyODE1OGRjYzk2N2I2MjYzZmVlZjYyM2UyNWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZGU4ZjE0NDhiOWRhNjA3MGRiYTExMjQxMTRkZTc5MTExYjFjMjVmOWFlZTNjMjczNDNmOTAwMzY5MDI0OWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkNzU0OTUyYTE1NDhlNTYwZmMzMjEwOWFiZmNlZmZjMzkyMDExZDE0MWY2NzQ4ZmU1ZmQ1NmJhMWY5Y2QzY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0YTBjMGNiYmZhYjI1NjU5YWFmNTUwNjQyMGYyZDkzZDk4NmVhMWQwNzY1N2NlNmNhZTk5MjM2NzdhYTI5NmUifQ"
         },
         {
-          "resource": "repo://apps/decodex-client/src/timeline/process.rs#L374-L398",
+          "resource": "repo://apps/decodex-client/src/timeline/process.rs#L372-L396",
           "version": "repo-lines-v1:sha256:ba91f1ea9cafd20e5768b8b923c80ffb004a267b19ccfd8614340316b1aeef61:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxYmQyYjRlMzg5ZTFkNGIyMTViMzg4ZWZhYjRhODI3NzczMzRiY2Q4NTczZWY0ZmMxZjc2OTMzZTVmNWUxODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlMTAxOGNiZTk0OWQ0ZmNiNzZmNDlkNjU3MTZhMjU5OTQxZmVlYThjYWUwM2EwNjM1YmQzYmNjOWMwMzFhYzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzYzhjODdlNTc4NGY3YmM2ZDRhNTJkNTQ5YTdkZjQ3MGY5MmExNGNiYTdkNzkxNWI5ZWFjZWM5M2Y2NjUxNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1YWY0ZDQxMTBhOWQ0NGVmY2ZmMGU4MDU5YTI0MjA5MmRhNDVlODJhMGIyOGQyYjJjNjQ0NjUzMTAzNWJmMDcifQ"
         },
         {
@@ -2163,6 +2163,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-02T09:46:59.246Z"
+    "at": "2027-01-02T09:53:48.512Z"
   }
 }
