@@ -5,7 +5,7 @@ description: "Task entrypoints for current native conversations, account routing
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T09:15:23.206Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md

@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T09:35:20.916Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -287,7 +287,7 @@ sources:
     resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-f25f29106711c7be79bedbff
     resource: repo://packages/decodex-runtime/tests/native_qualification/response_identity.py
-generated: { by: "codex", at: "2027-01-02T09:35:20.916Z" }
+generated: { by: "codex", at: "2027-01-02T09:46:59.246Z" }
 ---
 
 # Conversation input, history and recovery
@@ -583,7 +583,7 @@ The former manual **Ask separately** popover and composer entry are removed. Nat
 
 Press **Tab** in the empty composer or select **Use suggestion** to insert a suggested follow-up into the draft. **Refresh suggestion** requests another. If the answer asks you to choose between two alternatives, the client can highlight a unique question and offer two editable replies instead. Select a reply to put it in the draft. You still choose when to send. A selection does not approve a command. The saved response and its copy text stay unchanged. If the usage footer moves under the pointer after a selection, details stay closed until the pointer moves. A deliberate click or keyboard focus still works.
 
-A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action.
+A failed turn, unanswered question or unconfirmed input cannot provide a fresh completed answer. A suggestion cannot replace an edited draft. Attachments, references and voice capture keep it hidden. A reply with a Work action already offers the next step. Decodex skips the extra sample on that reply because the model cannot tell whether the user has taken a local action. While the chat waits for a [Grok result](../architecture/conversation-presentation.md#progressive-disclosure), the composer accepts new messages without suggesting that you ask for the result again.
 
 Match the quoted question once in the visible text of the latest complete answer. Accept a paragraph, heading or list item. Exclude code blocks, block quotes, incomplete previews, empty buttons and duplicate replies. Changing the source discards the local suggestion. A late or ambiguous result must not alter the current draft. Do not replay an uncertain request or fall back to a tool-enabled prediction fork.
 

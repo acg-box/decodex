@@ -5,7 +5,7 @@ description: "Service-owned account routing, usage credits, quota recovery, and 
 tags: [decodex, accounts, operations, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-96374b161003fb4874b09534
     resource: repo://apps/decodex-cli/src/account.rs
@@ -123,7 +123,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/conversation.rs
   - id: openwiki-source-16b41f5a82b1013da6e75392
     resource: repo://packages/decodex-runtime/src/shared_auth_coordinator.rs
-generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
+generated: { by: "codex", at: "2027-01-02T09:46:59.246Z" }
 ---
 
 # Account routing and recovery
@@ -140,7 +140,7 @@ For an OAuth child process, Decodex passes the selected account to Codex once th
 
 If you decline a **Codex MCP Credentials** prompt, check the [external MCP sign-in](../integrations/tools-plugins-and-apps.md#external-mcp-sign-in-on-macos) before changing accounts. An MCP connection and a Decodex account have separate authorization.
 
-On macOS, **Settings → Accounts** also shows the local Grok Build sign-in. The signed CLI owns sign-in and the Ultra subscription. Use **Refresh Grok usage** for the weekly balance and reset time when available. Grok stays outside ChatGPT account selection. A [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) requires a new weekly usage check before the prompt.
+On macOS, **Settings → Accounts** also shows the local Grok Build sign-in. The signed CLI owns sign-in and the Ultra subscription. Use **Refresh Grok usage** for the weekly balance and reset time when available. Grok stays outside ChatGPT account selection. A [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) requires a new weekly usage check before the prompt. If a status check times out, refresh the balance. A timeout does not mean you used all your quota.
 
 The Codex account switch changes the shared Codex sign-in. It holds a switch lock and a target account lock. Before writing the sign-in, the service checks the saved credential and live native processes, and verifies that the source has not changed. The command records the result after an exact readback. Clients receive the new account identity without credential values. The switch leaves Decodex's automatic account order and selection policy in place.
 

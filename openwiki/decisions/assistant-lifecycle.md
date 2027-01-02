@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, approved Grok contr
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T09:35:20.916Z
+    at: 2027-01-02T09:46:59.246Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T09:35:20.916Z" }
+generated: { by: "codex", at: "2027-01-02T09:46:59.246Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -293,8 +293,10 @@ terminal access.
 Check **Settings → Accounts** for sign-in and weekly usage. See
 [model settings](../workflows/models-and-settings.md) for new requests.
 Before each prompt, the service checks for a valid Ultra subscription with
-weekly usage left. A failed check stops the request. Decodex does not switch
-to an API key. The check cannot reserve quota or cap charges. Review the
+weekly usage left. If the CLI fails to return a report, repeat the read once.
+Stop if the check fails or the plan has no weekly usage left. Do not retry
+the prompt or switch to an API key. This check cannot reserve quota or cap
+charges. Review the
 [usage and billing settings](https://docs.grok.com/build/agents-window/help/models-and-usage/usage-limits)
 before approval.
 
