@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5ea312b0a0c15aed764f702a0eab9ed1a34df0ffa8d534d1c039dce4b072ab5f",
+  "pageVersion": "sha256:4b39ad72645f4d7f97999e54658c3c0c6f9f97bb2f3b36c92d32b3beb8845043",
   "claims": [
     {
       "id": "claim_8fa9284d970947ab9981d4144ecb9648",
@@ -1989,12 +1989,12 @@
       "statement": "The opt-in macOS checks separate refusal in both Codex permission modes from live Grok catalog, delivery, review, web search, X search, replay, follow-up and cancellation checks.",
       "evidence": [
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/grok/tests.rs#L185-L317",
-          "version": "repo-lines-v1:sha256:4abff06029a88ac4c5586a7649b563ea0ccb64d021a9605eb648b4c3663df203:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2ZDY5MGQ5M2QzMzMxYTBmNDEyNTcxOGQ5ZDY2MzE3NjVlYzI2OTI5ODBiZTg4YjJkYWY5ZGNkYTQ3MDljY2Q3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJhMGZlM2Y5MjNhMzYxZTUzYWNmMmRlMTE4MGEwYzE4YTNiNTY4MjhhNjU2YmJmYTQ2NzA5ODY5NmZmMmVjNWJiIn0"
+          "resource": "repo://packages/decodex-runtime/src/agent/grok/tests.rs#L205-L339",
+          "version": "repo-lines-v1:sha256:a2e9817cb97f47011a8d4ed7a1bcfb40fbb5591ebe0101827ad323dca54f129e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1MTk0ODRlZWRmMzY0ZmI4YzEyZjFlYjk4ZmJmNmE5YjRmNjUwZjQyNzg3NGE4ZDczNTkwMTBhYWRlNDMxYmM4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJiOGZlMDFhMTRlZDAxMjJjYjQ1ZDE1ZWI3NmVlNmFiNjI5MDMxNzdjYTk1ZTY3Y2I3NTlmMjBmMjU1YmNjNmE5IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI3ZmIyN2YwYmM5ZWJiNDRkMTJmM2JiNWFlYzBkNDJlMzQxNzA1N2JhNDM5NTU2Y2M2ZmU3NGUyNjIyOGRiMzA0In0"
         },
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/grok/tests.rs#L334-L415",
-          "version": "repo-lines-v1:sha256:727f7c94097d6ff2b451e90c0dd47de1925b9818f30a24a249b18a15f599034d:eyJzZWxlY3RlZExpbmVDb3VudCI6ODIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmOTdkNzkzNzYyMmRmMmIzMGQ1MzM4NmU4NjcxOTJmZWIzZDM1ZDM0ZTA2YTViM2MxMzg5YzQ2MGNkNDY5YWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://packages/decodex-runtime/src/agent/grok/tests.rs#L339-L425",
+          "version": "repo-lines-v1:sha256:79d557fc0cc5a8c2de8b2a4207ff68813e96853132344ec94988a2d50c59429e:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVmOTdkNzkzNzYyMmRmMmIzMGQ1MzM4NmU4NjcxOTJmZWIzZDM1ZDM0ZTA2YTViM2MxMzg5YzQ2MGNkNDY5YWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://packages/decodex-runtime/src/agent/tests/native_grok.rs#L150-L161",
@@ -2005,7 +2005,7 @@
           "version": "repo-lines-v1:sha256:c0fa1c99eacd1702b51d7d3ab3460dfd2ae0b5a835676c6f434758abc47b4846:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkNDk5NjUwODE3ODExMDcwZDI1MjU4NzRkNzY4ZDc1NmFmNDVlNjljYjkzZGY4YzgxOTYyYzBlZGNiMzkyZTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1NzZhMWI5N2FjMzczZGQxNjFkN2FmNWRjZDA3ZmI0MDlkYjIxZDkxNGE3NTcwN2FhMTNjMjBlOTU1YzI2NzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ5OWY2MzZlNTRkODk2YmVlYmZhYTUwNDAyM2U1OTk4YTJkNTM1NGY5NDVlYTFmZWJmYTI4MzQ2MGQ1YzZkYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3YjNlYzhiZTRmNzQ4ZjdmNzFkYjQ3MDFlYzM3NzA1NmIwMzM3NmMyY2ZhYmVmY2YzYTI4Y2ZjZDE5MGJiYzgifQ"
         },
         {
-          "resource": "repo://packages/decodex-runtime/src/agent/tests/native_grok.rs#L651-L750",
+          "resource": "repo://packages/decodex-runtime/src/agent/tests/native_grok.rs#L652-L751",
           "version": "repo-lines-v1:sha256:d13e51ef5aea8b807e8d5a205ef5058717059733762ea30e0f7e9bf93c9c30d5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjNjE0ZTRhNDJlNTZhZWE0NTJmOTU5NWZlNDFlMzM2NzdiNTRlNTQwOGM2OWFmZjYwZDJmYmJhZWI3NTdkNDBhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3NzcyZTkyNzVjYjZhMjRmZmE4OTUyY2NhNzdlNmE0YTVhMmFkZTYzY2VkNDM1MWM2YmM1ODYwYWFmZTUyMmQxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         }
       ]
@@ -2013,6 +2013,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-02T09:15:23.206Z"
+    "at": "2027-01-02T09:35:20.916Z"
   }
 }

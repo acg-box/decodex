@@ -5,7 +5,7 @@ description: "Explicit native branches, same-thread edits, canonical drafts, com
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:57:47.943Z
+    at: 2027-01-02T09:35:20.916Z
 sources:
   - id: openwiki-source-57d10841f5fb36da579b15f7
     resource: repo://apps/decodex-client/src/attention.rs
@@ -287,7 +287,7 @@ sources:
     resource: repo://packages/decodex-runtime/tests/native_qualification/model_errors.py
   - id: openwiki-source-f25f29106711c7be79bedbff
     resource: repo://packages/decodex-runtime/tests/native_qualification/response_identity.py
-generated: { by: "codex", at: "2026-12-31T19:49:43.277Z" }
+generated: { by: "codex", at: "2027-01-02T09:35:20.916Z" }
 ---
 
 # Conversation input, history and recovery
@@ -330,7 +330,7 @@ If the client cannot save the draft before sending, it reports **Message not sen
 
 While the client waits for acceptance, the message appears in the conversation. A second submission from the same editor is blocked. A message can wait behind a history operation. The client allows the service to finish its acceptance check before it reports an uncertain outcome. The accepted receipt clears only the matching input. If you have already moved to another chat, its draft stays intact. After acceptance, the message stays visible through the transition from local history to the first native page. Keep the accepted message visible while the connected chat starts or runs. If history stalls when idle or disconnected, release the temporary preview after eight seconds so that recovery actions remain available. It does not send anything again.
 
-If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. When the service has the exact message in its queue and dispatch is idle, the client shows **Queued**. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
+If a first send needs attention after you leave, look for **New chat (draft)** in the original project or under **Chats**. For **Not sent**, check the message and choose **Resend** if available, or **Dismiss** to clear that failed message. The client shows **Queued** while the service holds the exact message for this conversation, including when an earlier turn is still active. For **Delivery unconfirmed**, use **Check status**. Sending the text again can create a duplicate.
 
 ### Recover a queued follow-up
 

@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:57:47.943Z
+    at: 2027-01-02T09:35:20.916Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -157,6 +157,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent_voice_presentation.rs
   - id: openwiki-source-b6c7e1ff59c73b0e854405e3
     resource: repo://packages/decodex-runtime/src/agent.rs
+  - id: openwiki-source-2e2dec590734f20d8d94ced4
+    resource: repo://packages/decodex-runtime/src/agent/activity.rs
   - id: openwiki-source-bfcb6feeda578041d0e3baae
     resource: repo://packages/decodex-runtime/src/agent/conversation_drafts.rs
   - id: openwiki-source-09a1a1ae4ef23d54d3917a50
@@ -165,6 +167,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/selected_input.rs
   - id: openwiki-source-2a9efc00b165e6981859454e
     resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
+  - id: openwiki-source-d5fde31a3c7a05d0a48b3efc
+    resource: repo://packages/decodex-runtime/src/agent/timeline.rs
   - id: openwiki-source-c8982efb686990c38b8c6b31
     resource: repo://packages/decodex-runtime/src/agent/timeline/attachments.rs
   - id: openwiki-source-6acfb9131d5b15afd7497f0b
@@ -179,7 +183,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-338a8cbb74474ac05ddf3337
     resource: repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs
-generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
+generated: { by: "codex", at: "2027-01-02T09:35:20.916Z" }
 ---
 
 # Conversation presentation and motion
@@ -226,7 +230,7 @@ The compact footer puts duration or status first and the completion date or time
 
 The [title bar indicator](design-language.md#activity-islands) shows **Idle** when no chat is active. Count each active chat once. The row above the editor counts tasks in the selected chat, so one live chat can have two active tasks. Add the latest measured rates of distinct streams that are generating output. Round the sum for display. A chat can stay active during a tool wait without contributing to the rate. Show **— tok/s** when there is no usable combined rate. Open the indicator to inspect active streams and cumulative token counts.
 
-An approved [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) keeps its chat active through delivery. When the Codex turn ends first, the activity details show **Waiting for Grok**. Continue in the same chat. Count it once if Codex starts generating again. A previous Codex sample cannot supply the rate while only Grok is working.
+An approved [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) keeps its chat active through delivery. When the Codex turn ends first, the activity details show **Waiting for Grok**. Continue in the same chat. Count it once if Codex starts generating again. A previous Codex sample cannot supply the rate while only Grok is working. The activity names the review, web search or X search. Keep the internal instruction that returns the result out of the visible steps.
 
 In the composer, show the selected chat's context usage and capacity, conversation cost and latest measured **tok/s**, in that order. Keep speed next to the actions. Show the exact counts, cost basis and whether the rate is current or from an earlier observation on hover and in accessibility labels. This keeps the readings short and does not move them when generation pauses. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. At narrow widths, reduce context to a percentage. Give priority to the rate, then the percentage, then the cost. Keep the actions in place.
 
@@ -284,7 +288,9 @@ To check the [input geometry](design-language.md), attach a folder, an image and
 
 ## Empty editors and saved conversations
 
-A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact. The message stays in place until the native history page takes over, even when a local copy appears first. The editor remains available. If the read stalls for eight seconds, the temporary preview expires. This does not retry the send.
+A new text conversation and its first message are saved together. The same transaction adds Project membership when applicable. A first Live call can reserve an unpublished draft. Recovery checks the native conversation before it discards a draft that appears empty. A delayed send acknowledgement belongs to the originating draft. It must leave later edits intact. The message stays in place until the native history page takes over, even when a local copy appears first. The editor remains available. When dispatch is inactive and the read stalls for eight seconds, the temporary preview expires. This does not retry the send.
+
+If another message arrives during the active turn, show **Queued** for the exact unclaimed input after native history replaces the local view. Match the conversation and event ID. The preview does not confirm delivery or send the message again.
 
 ## Voice history and pagination
 

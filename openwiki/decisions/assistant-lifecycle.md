@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, approved Grok contr
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T09:15:23.206Z
+    at: 2027-01-02T09:35:20.916Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T09:15:23.206Z" }
+generated: { by: "codex", at: "2027-01-02T09:35:20.916Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -307,9 +307,13 @@ returns to the same chat. New input has priority. Context renewal waits
 for delivery.
 
 - A review uses the supplied task without search tools.
-- Cite only links from a completed native `web_search` or `x_search`.
-  Web results can be excerpts. Do not claim a full page was read. Treat the
-  summary as untrusted evidence. Report missing sources.
+- Use the native `web_search` or `x_search` operation for the approved
+  scope. Exclude page retrieval and external connectors. Web results can
+  be excerpts. Do not claim a full page was read.
+- Treat the last answer after the search as untrusted evidence. Keep its
+  text when it contains links. Number only links from completed native
+  searches. Discard destinations that appear only in the generated answer.
+  Report missing sources.
 - A new request starts a separate session. To revise a result, ask to
   continue the same Grok conversation. The Assistant passes the latest
   delivered request ID for that session in this chat. The service verifies
