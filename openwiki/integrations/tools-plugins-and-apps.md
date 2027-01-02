@@ -5,7 +5,7 @@ description: "Codex-owned plugin setup, enabled skill selection, host skill root
 tags: ["decodex", "architecture"]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-fdb0ddd0aaeff315cc6ff391
     resource: repo://apps/decodex-client/src/composer.rs

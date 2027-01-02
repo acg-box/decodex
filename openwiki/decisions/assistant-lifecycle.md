@@ -5,7 +5,7 @@ description: "Personal Assistant ownership, context renewal, approved Grok contr
 tags: [assistant, agents, lifecycle, scheduling]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-586227b5591e5f24cdfe6427
     resource: repo://apps/decodex-cli/src/agent.rs
@@ -29,6 +29,8 @@ sources:
     resource: repo://apps/decodex-client/src/islands/progress.rs
   - id: openwiki-source-6cd357ac4689faa2d8166501
     resource: repo://apps/decodex-client/src/islands/status.rs
+  - id: openwiki-source-350ef4e07d325550f8ed30ac
+    resource: repo://apps/decodex-client/src/islands/work.rs
   - id: openwiki-source-11b45efed81072ca9b970974
     resource: repo://apps/decodex-client/src/menu.rs
   - id: openwiki-source-a36a5dec1722b98088801a8a
@@ -199,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/ragflow.rs
   - id: openwiki-source-e201f60894c32a914dac99ee
     resource: repo://scripts/vnext/run_native_regression.py
-generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
+generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
 ---
 
 # Assistant delegation, memory and context lifecycle
@@ -269,8 +271,9 @@ To accept this behavior, ask for a visit guide and an independent research note.
 On macOS, open **Assistant**. Ask for an independent review of a public plan,
 a web search or a search of public X posts. For example, ask “Use Grok to find
 the Smithsonian's November 2025 reopening announcement on X. Give me the
-original link.” Check the text and cost notice. Choose **Send to Grok** or
+original link.” Check the text, selected overrides and cost notice. Choose **Send to Grok** or
 **Cancel**. You can keep talking to the Assistant while Grok works.
+Open the [activity indicator](../architecture/conversation-presentation.md#progressive-disclosure) to check a pending request.
 
 Codex App Server keeps the chat. Only the personal Assistant can call
 `ask_grok` from a direct user turn. The existing MCP form requires a new

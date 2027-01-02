@@ -5,7 +5,7 @@ description: "The Mac client, direct Codex execution, external Agent delegation 
 tags: [decodex, product, assistant, work, feedback, research, forecasting, nsh, macos, architecture, acp, grok]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs

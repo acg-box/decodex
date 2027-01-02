@@ -5,7 +5,7 @@ description: "NSH presentation, macOS layout, panel motion, and parity checks fo
 tags: [decodex, architecture, desktop, presentation]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-02T08:42:49.159Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-33ae8d32cc179d343274671d
     resource: repo://apps/decodex-cli/src/service.rs
@@ -201,7 +201,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/application_deliveries.rs
   - id: openwiki-source-4d3e4443ee68cc3e0edfd151
     resource: repo://scripts/macos/benchmark.py
-generated: { by: "codex", at: "2027-01-02T08:42:49.159Z" }
+generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
 ---
 
 # Desktop workspace and native glass
@@ -254,7 +254,7 @@ Use **Frame agents** to fit the graph. Switching between Tree, Radial and Groupe
 
 Usage is hidden by default. Open **Graph options** to show one recorded metric. A metric without samples is disabled. An agent with no measurement has no counter. The share bar appears only when at least two agents have positive token counts or durations and there is room for it.
 
-The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count.
+The activity indicator uses the current Codex thread total. If the total is missing, it can use a recorded total from a turn in that thread. It excludes entries from a previous Assistant thread. When agents are active and no generation rate is available, the indicator shows the active count. The sidebar keeps the running indicator while an approved Grok contribution is pending. See [chat activity](conversation-presentation.md#progressive-disclosure).
 
 Show **Agent tasks** above the composer when more than one child task is open or one child needs attention or must wait. A single running child already has a step in the conversation. With two running children, the count gives an overview. Expand it to see the assignments. A pending request in this conversation takes priority and uses the input area.
 

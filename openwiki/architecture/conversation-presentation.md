@@ -5,7 +5,7 @@ description: Bounded chat layout, grouped voice history, incremental loading, an
 tags: [desktop, conversation, motion]
 verified:
   - by: openwiki/0.11.0
-    at: 2027-01-01T19:18:25.562Z
+    at: 2027-01-02T08:57:47.943Z
 sources:
   - id: openwiki-source-10d75baaa70fb73da48a3517
     resource: repo://apps/decodex-client/src/client.rs
@@ -127,6 +127,8 @@ sources:
     resource: repo://packages/decodex-database/src/agent.rs
   - id: openwiki-source-c717ec96e3ca2e0a0807bd88
     resource: repo://packages/decodex-database/src/agent/tests/partial_output.rs
+  - id: openwiki-source-f37f1f5b1154395028d14a6b
+    resource: repo://packages/decodex-database/src/assistant/grok.rs
   - id: openwiki-source-434251e5d3026b2b048e5c1a
     resource: repo://packages/decodex-database/src/works/chat.rs
   - id: openwiki-source-bdb1bc6a60130d64f5d13dfb
@@ -161,6 +163,8 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/reasoning.rs
   - id: openwiki-source-35007e2a510262af5f231787
     resource: repo://packages/decodex-runtime/src/agent/selected_input.rs
+  - id: openwiki-source-2a9efc00b165e6981859454e
+    resource: repo://packages/decodex-runtime/src/agent/tests/native_grok.rs
   - id: openwiki-source-c8982efb686990c38b8c6b31
     resource: repo://packages/decodex-runtime/src/agent/timeline/attachments.rs
   - id: openwiki-source-6acfb9131d5b15afd7497f0b
@@ -175,7 +179,7 @@ sources:
     resource: repo://packages/decodex-runtime/src/agent/work_manage.md
   - id: openwiki-source-338a8cbb74474ac05ddf3337
     resource: repo://packages/decodex-runtime/src/agent/work/layerfs/writer.rs
-generated: { by: "codex", at: "2027-01-01T11:45:34.955Z" }
+generated: { by: "codex", at: "2027-01-02T08:57:47.943Z" }
 ---
 
 # Conversation presentation and motion
@@ -221,6 +225,8 @@ When the answer is ready, the process moves under a step count and a horizontal 
 The compact footer puts duration or status first and the completion date or time last. A same-day reply shows the local clock. Earlier replies show the month and day. A reply from another year shows the year and keeps the time in details. Hover or press the footer for the activity, model calls, input, output and spend that were actually recorded. If Codex reports no token count or price, the footer omits that field. The composer omits an unknown conversation cost. A recorded zero still shows **$0.00**. Short operations show milliseconds. Longer operations use seconds, minutes, hours or days. The cost uses cents. A positive price below one cent shows **< $0.01**.
 
 The [title bar indicator](design-language.md#activity-islands) shows **Idle** when no chat is active. Count each active chat once. The row above the editor counts tasks in the selected chat, so one live chat can have two active tasks. Add the latest measured rates of distinct streams that are generating output. Round the sum for display. A chat can stay active during a tool wait without contributing to the rate. Show **— tok/s** when there is no usable combined rate. Open the indicator to inspect active streams and cumulative token counts.
+
+An approved [Grok contribution](../decisions/assistant-lifecycle.md#ask-grok-for-a-contribution) keeps its chat active through delivery. When the Codex turn ends first, the activity details show **Waiting for Grok**. Continue in the same chat. Count it once if Codex starts generating again. A previous Codex sample cannot supply the rate while only Grok is working.
 
 In the composer, show the selected chat's context usage and capacity, conversation cost and latest measured **tok/s**, in that order. Keep speed next to the actions. Show the exact counts, cost basis and whether the rate is current or from an earlier observation on hover and in accessibility labels. This keeps the readings short and does not move them when generation pauses. Use Codex output counters and observed generation intervals. Omit the rate until there is a valid observation. Tool waits, whole-turn averages and the text reveal animation cannot supply this value. At narrow widths, reduce context to a percentage. Give priority to the rate, then the percentage, then the cost. Keep the actions in place.
 
