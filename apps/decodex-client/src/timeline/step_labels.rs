@@ -3,6 +3,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use decodex_protocol::{AgentActivityAction, AgentActivityDto, AgentCollaborationDto};
 
+const GROK_REQUEST: &str = "decodex/ask_grok";
+
 #[derive(PartialEq)]
 enum Operation {
 	Command,
@@ -94,11 +96,19 @@ pub(super) fn command_icon(activity: &AgentActivityDto) -> &'static str {
 	}
 }
 
+pub(super) fn activity_duration(activity: &AgentActivityDto) -> Option<u64> {
+	// Only the request or event has finished. The delegated work can still be running.
+	match (activity.kind.as_str(), activity.detail.as_str()) {
+		("subAgentActivity", _) | ("mcpToolCall", GROK_REQUEST) => None,
+		_ => activity.duration_ms,
+	}
+}
+
 pub(super) fn activity_title(activity: &AgentActivityDto) -> &str {
 	if activity.kind == "mcpToolCall"
 		&& matches!(
 			activity.detail.as_str(),
-			"decodex/work_manage" | "decodex/work_read" | "decodex/agent_read_work"
+			"decodex/work_manage" | "decodex/work_read" | "decodex/agent_read_work" | GROK_REQUEST
 		) {
 		return &activity.label;
 	}
@@ -249,6 +259,25 @@ mod tests {
 		);
 		assert_eq!(step_labels::activity_title(&read), "Read chat history");
 		assert_eq!(step_labels::activity_title(&other), "other/agent_read_work");
+	}
+
+	#[test]
+	fn grok_shows_the_operation_without_timing_the_approval_as_the_result() {
+		let mut request = activity("mcpToolCall", "Grok X search", "decodex/ask_grok");
+
+		request.duration_ms = Some(7_100);
+
+		assert_eq!(step_labels::activity_title(&request), "Grok X search");
+		assert_eq!(step_labels::activity_duration(&request), None);
+
+		request.detail = "other/ask_grok".into();
+
+		assert_eq!(step_labels::activity_title(&request), "other/ask_grok");
+		assert_eq!(step_labels::activity_duration(&request), Some(7_100));
+
+		request.kind = "subAgentActivity".into();
+
+		assert_eq!(step_labels::activity_duration(&request), None);
 	}
 
 	#[test]
